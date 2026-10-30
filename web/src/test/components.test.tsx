@@ -69,7 +69,7 @@ describe("TransactionRow", () => {
     render(<ul><TransactionRow tx={flagged} onDelete={onDelete} defaultOpen /></ul>);
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(onDelete).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: /click again to delete/i }));
+    await userEvent.click(screen.getByRole("button", { name: /confirm delete/i }));
     expect(onDelete).toHaveBeenCalledWith("t1");
   });
 
@@ -124,7 +124,7 @@ describe("AIChatDrawer", () => {
     const spy = vi.spyOn(apiModule, "api").mockRejectedValue(new apiModule.ApiError(503, "x"));
     render(<AIChatDrawer open docked={false} onClose={vi.fn()} onToggleDock={vi.fn()} />);
     await userEvent.type(screen.getByLabelText(/message the ai advisor/i), "hello{Enter}");
-    expect(await screen.findByText(/GROQ_API_KEY is missing/)).toBeInTheDocument();
+    expect(await screen.findByText(/GROQ_API_KEY missing/)).toBeInTheDocument();
     spy.mockRestore();
   });
 
@@ -151,11 +151,11 @@ describe("Dashboard", () => {
       return rows;
     });
     wrap(<Dashboard onAdd={vi.fn()} goTo={vi.fn()} />);
-    expect(await screen.findByText("Monthly inflow")).toBeInTheDocument();
-    expect(screen.getByText("Active fraud flags")).toBeInTheDocument();
+    expect(await screen.findByText("Monthly Inflow")).toBeInTheDocument();
+    expect(screen.getByText("ML Fraud Alerts")).toBeInTheDocument();
     expect(screen.getByLabelText(/Threat level: High threat/)).toBeInTheDocument();
     expect(screen.getByText("Probe")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Monthly inflow: ₹55,000/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Monthly Inflow: ₹55,000/)).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 
@@ -163,7 +163,7 @@ describe("Dashboard", () => {
     vi.spyOn(apiModule, "api").mockResolvedValue([]);
     const onAdd = vi.fn();
     wrap(<Dashboard onAdd={onAdd} goTo={vi.fn()} />);
-    await userEvent.click(await screen.findByRole("button", { name: /add your first transaction/i }));
+    await userEvent.click(await screen.findByRole("button", { name: /add manual transaction/i }));
     expect(onAdd).toHaveBeenCalled();
     vi.restoreAllMocks();
   });

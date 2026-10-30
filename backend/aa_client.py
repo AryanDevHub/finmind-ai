@@ -264,6 +264,35 @@ def compute_dedup_hash(user_id: UUID, bank_txn_ref: str, amount: Decimal, timest
     return hashlib.sha256(raw_string.encode("utf-8")).hexdigest()
 
 
+def _standardize_txn(raw_tx: Any) -> dict[str, Any] | None:
+    """Normalise one raw FIP/AA transaction. Returns None (and logs) if it cannot be imported safely.
+
+    A transaction with no timestamp is skipped on purpose: substituting "now" would change the
+    dedup hash on every sync and re-import the same transaction again and again.
+    """
+    if not isinstance(raw_tx, dict):
+        return None
+
+    timestamp = raw_tx.get("transactionTimestamp") or raw_tx.get("txnDateTime") or raw_tx.get("date")
+    if not timestamp:
+        logger.warning("Skipping bank transaction without a timestamp (id=%s)", raw_tx.get("txnId") or raw_tx.get("id"))
+        return None
+    timestamp = str(timestamp)
+
+    txn_id = str(raw_tx.get("txnId") or raw_tx.get("id") or raw_tx.get("reference") or "")
+    reference = str(raw_tx.get("reference") or raw_tx.get("referenceNumber") or txn_id)
+    return {
+        "txnId": txn_id,
+        "amount": str(raw_tx.get("amount") or "0.00"),
+        "type": str(raw_tx.get("type") or "DEBIT").upper(),
+        "narration": str(raw_tx.get("narration") or raw_tx.get("description") or ""),
+        "transactionTimestamp": timestamp,
+        "currentBalance": str(raw_tx.get("currentBalance") or raw_tx.get("balance") or "0.00"),
+        "reference": reference,
+        "valueDate": str(raw_tx.get("valueDate") or raw_tx.get("txnDate") or timestamp),
+    }
+
+
 # -----------------------------------------------------------------------------
 # Account Aggregator Gateway Client
 # -----------------------------------------------------------------------------
@@ -330,7 +359,7 @@ class AAGatewayClient:
         """
         url = path
         body_bytes = json.dumps(json_data).encode("utf-8") if json_data is not None else b""
-        
+
         last_exception: Exception | None = None
 
         for attempt in range(self.max_retries):
@@ -473,6 +502,9 @@ class AAGatewayClient:
             or data.get("url")
             or f"{self.base_url}/consent/ui?handle={consent_handle}"
         )
+
+        if not consent_id:
+            raise AAConsentError("gateway returned no consent id")
 
         return {
             "consent_id": consent_id,
@@ -620,48 +652,16 @@ class AAGatewayClient:
                     raw_txns = [raw_txns]
 
                 for raw_tx in raw_txns:
-                    if not isinstance(raw_tx, dict):
-                        continue
-
-                    # Standardize fields
-                    txn_id = str(raw_tx.get("txnId") or raw_tx.get("id") or raw_tx.get("reference") or "")
-                    amount = str(raw_tx.get("amount") or "0.00")
-                    raw_type = str(raw_tx.get("type") or "DEBIT").upper()
-                    narration = str(raw_tx.get("narration") or raw_tx.get("description") or "")
-                    timestamp = (
-                        raw_tx.get("transactionTimestamp")
-                        or raw_tx.get("txnDateTime")
-                        or raw_tx.get("date")
-                        or datetime.now(timezone.utc).isoformat()
-                    )
-                    current_bal = str(raw_tx.get("currentBalance") or raw_tx.get("balance") or "0.00")
-                    reference = str(raw_tx.get("reference") or raw_tx.get("referenceNumber") or txn_id)
-                    value_date = str(raw_tx.get("valueDate") or raw_tx.get("txnDate") or timestamp)
-
-                    standardized_txns.append({
-                        "txnId": txn_id,
-                        "amount": amount,
-                        "type": raw_type,
-                        "narration": narration,
-                        "transactionTimestamp": timestamp,
-                        "currentBalance": current_bal,
-                        "reference": reference,
-                        "valueDate": value_date,
-                    })
+                    std = _standardize_txn(raw_tx)
+                    if std is not None:
+                        standardized_txns.append(std)
 
         # In case the sandbox returned a direct flat list of transactions
         if not standardized_txns and "transactions" in data and isinstance(data["transactions"], list):
             for raw_tx in data["transactions"]:
-                standardized_txns.append({
-                    "txnId": str(raw_tx.get("txnId") or raw_tx.get("id") or ""),
-                    "amount": str(raw_tx.get("amount") or "0.00"),
-                    "type": str(raw_tx.get("type") or "DEBIT").upper(),
-                    "narration": str(raw_tx.get("narration") or ""),
-                    "transactionTimestamp": str(raw_tx.get("transactionTimestamp") or datetime.now(timezone.utc).isoformat()),
-                    "currentBalance": str(raw_tx.get("currentBalance") or "0.00"),
-                    "reference": str(raw_tx.get("reference") or ""),
-                    "valueDate": str(raw_tx.get("valueDate") or ""),
-                })
+                std = _standardize_txn(raw_tx)
+                if std is not None:
+                    standardized_txns.append(std)
 
         logger.info("Successfully parsed and standardized %d bank transactions", len(standardized_txns))
         return standardized_txns

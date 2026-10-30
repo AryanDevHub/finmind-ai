@@ -1,42 +1,46 @@
-"""
-tasks.py — background work. Every task is IDEMPOTENT (safe under at-least-once delivery).
 
-  finmind.embed_transaction      event: embed one tx -> pgvector
-  finmind.refresh_budget_spent   event: recompute one budget's spent_amount from the ledger
-  finmind.embed_pending          beat:  reconcile rows still missing an embedding
-  finmind.reconcile_budgets      beat:  recompute all current-month budgets
-  finmind.nightly_anomalies      beat:  fan out per-user anomaly scoring
-  finmind.score_user_anomalies   per user: IsolationForest / MAD (see analytics.py)
-  finmind.nightly_forecasts      beat:  fan out per-user forecasts
-  finmind.forecast_user          per user: AutoARIMA -> Redis cache
-  finmind.purge_refresh_tokens   beat:  delete long-expired refresh tokens
-"""
 from __future__ import annotations
 
 import asyncio
+import bisect
 import json
 import logging
+import statistics
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from typing import Any
 
 import pandas as pd
 import redis as redis_sync
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, null, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend import analytics, embeddings
+from backend.alerts import alert_payload, factor_label, publish_alert_sync
 from backend.celery_app import celery_app
 from backend.database import BankConnection, Budget, RefreshToken, Transaction, create_task_engine, spent_subquery
 from backend.settings import get_settings
 from backend.timeutil import month_bounds, month_key
+from backend.velocity import NEUTRAL
 from ml_models.scorer import FraudScorer
 
 log = logging.getLogger(__name__)
 _RETRY = {"autoretry_for": (Exception,), "retry_backoff": True, "retry_backoff_max": 300, "max_retries": 5}
+
+_scorer: FraudScorer | None = None
+
+
+def _get_scorer() -> FraudScorer:
+    """Load the ONNX model once per worker process, not once per task."""
+    global _scorer
+    if _scorer is None:
+        s = get_settings()
+        _scorer = FraudScorer(s.model_dir, strict=s.environment == "prod")
+    return _scorer
 
 
 @asynccontextmanager
@@ -114,103 +118,6 @@ def reconcile_budgets() -> None:
 
 
 # ───────────────────────────── Bank Sync (AA) ────────────────────────────
-async def _process_aa_data_session(session_id: str, user_id: uuid.UUID, connection_id: uuid.UUID) -> int:
-    """Fetch bank statement data, sanitize, deduplicate, categorize, score, and persist."""
-    from backend.aa_client import AAGatewayClient, sanitize_narration, classify_transaction_type, extract_merchant_name, compute_dedup_hash
-    from backend.encryption import encrypt_if_present
-    from backend.settings import get_settings
-    
-    settings = get_settings()
-    if not settings.aa_api_key:
-        log.error("AA API key not configured")
-        return 0
-    
-    client = AAGatewayClient(
-        base_url=settings.aa_base_url,
-        api_key=settings.aa_api_key,
-        api_secret=settings.aa_api_secret or "",
-        webhook_secret=settings.aa_webhook_secret or "",
-    )
-    
-    try:
-        raw_transactions = await client.fetch_financial_data(session_id)
-    finally:
-        await client.close()
-    
-    inserted = 0
-    scorer = FraudScorer(settings.model_dir)
-    r = redis_sync.Redis.from_url(settings.redis_url, decode_responses=True)
-    
-    async with _session() as s:
-        for raw_tx in raw_transactions:
-            # Compute dedup hash
-            dedup = compute_dedup_hash(
-                user_id,
-                raw_tx.get("txnId", ""),
-                Decimal(str(raw_tx.get("amount", 0))),
-                raw_tx.get("transactionTimestamp", ""),
-            )
-            
-            # Check if already exists
-            existing = await s.execute(
-                select(Transaction.id).where(Transaction.bank_txn_hash == dedup)
-            )
-            if existing.scalar_one_or_none():
-                continue
-            
-            # Sanitize and transform
-            narration = sanitize_narration(raw_tx.get("narration", ""))
-            merchant = extract_merchant_name(raw_tx.get("narration", ""))
-            tx_type = classify_transaction_type(raw_tx.get("type", "DEBIT"))
-            amount = Decimal(str(raw_tx.get("amount", 0)))
-            
-            # Simple category heuristic
-            category = _categorize_narration(narration)
-            
-            # Parse timestamp
-            occurred = datetime.fromisoformat(raw_tx.get("transactionTimestamp", datetime.now(timezone.utc).isoformat()))
-            
-            tx_id = uuid.uuid4()
-            now = datetime.now(timezone.utc)
-            
-            # Fraud scoring for expenses
-            score_pct, level, flagged = 0.0, "LOW", False
-            if tx_type == "expense":
-                # Use neutral velocity features for batch imports
-                from backend.velocity import NEUTRAL
-                res = scorer.score(
-                    amount=float(amount), category=category,
-                    hour=occurred.hour, day_of_week=occurred.weekday(),
-                    **NEUTRAL.as_kwargs()
-                )
-                score_pct, level, flagged = res.score_pct, res.risk_level, res.is_flagged
-            
-            s.add(Transaction(
-                id=tx_id, user_id=user_id, description=narration,
-                merchant=merchant, amount=amount, category=category,
-                transaction_type=tx_type, occurred_at=occurred,
-                fraud_score=score_pct, risk_level=level, is_flagged=flagged,
-                bank_txn_hash=dedup, source="bank_sync",
-            ))
-            inserted += 1
-        
-        # Update last_synced_at on the connection
-        await s.execute(
-            update(BankConnection)
-            .where(BankConnection.id == connection_id)
-            .values(last_synced_at=datetime.now(timezone.utc))
-        )
-    
-    r.close()
-    
-    # Enqueue embedding tasks for new transactions
-    if inserted > 0:
-        celery_app.send_task("finmind.embed_pending")
-    
-    log.info("Bank sync: inserted %d transactions for user %s", inserted, user_id)
-    return inserted
-
-
 def _categorize_narration(narration: str) -> str:
     """Simple keyword-based categorization for bank narrations."""
     n = narration.lower()
@@ -229,6 +136,147 @@ def _categorize_narration(narration: str) -> str:
         if any(kw in n for kw in keywords):
             return cat
     return "Other"
+
+
+def _batch_velocity(parsed: list[dict[str, Any]]) -> None:
+    """
+    Fill tx_count_5m / tx_sum_24h / amount_to_avg_ratio for every EXPENSE in the batch, from the batch's own
+    earlier expenses (same definitions as training: prior events only, ratio = amount / median of previous <=50,
+    1.0 when fewer than 3 prior). Mutates `parsed` in place. Does not look at older rows already in the DB.
+    """
+    exp = sorted((p for p in parsed if p["tx_type"] == "expense"), key=lambda p: p["occurred"])
+    ts = [p["occurred"].timestamp() for p in exp]
+    amts = [float(p["amount"]) for p in exp]
+    prefix = [0.0]
+    for a in amts:
+        prefix.append(prefix[-1] + a)
+    for i, p in enumerate(exp):
+        j5 = bisect.bisect_right(ts, ts[i] - 300.0, 0, i)
+        j24 = bisect.bisect_right(ts, ts[i] - 86_400.0, 0, i)
+        prior = amts[max(0, i - 50):i]
+        med = statistics.median(prior) if len(prior) >= 3 else 0.0
+        p["velocity"] = {
+            "tx_count_5m": float(i - j5),
+            "tx_sum_24h": prefix[i] - prefix[j24],
+            "amount_to_avg_ratio": amts[i] / med if med > 0 else 1.0,
+        }
+
+
+async def _process_aa_data_session(session_id: str, user_id: uuid.UUID, connection_id: uuid.UUID) -> int:
+    """Fetch bank statement data, sanitize, deduplicate, categorize, score, persist, and alert on fresh flagged rows."""
+    from backend.aa_client import (AAGatewayClient, classify_transaction_type, compute_dedup_hash,
+                                   extract_merchant_name, sanitize_narration)
+
+    settings = get_settings()
+    if not settings.aa_api_key:
+        log.error("AA API key not configured")
+        return 0
+
+    client = AAGatewayClient(
+        base_url=settings.aa_base_url, api_key=settings.aa_api_key,
+        api_secret=settings.aa_api_secret or "", webhook_secret=settings.aa_webhook_secret or "",
+    )
+    try:
+        raw_transactions = await client.fetch_financial_data(session_id)
+    finally:
+        await client.close()
+
+    # 1) parse + normalise (bad rows are skipped, never fatal: the DB has CHECK (amount > 0))
+    parsed: list[dict[str, Any]] = []
+    for raw in raw_transactions:
+        try:
+            signed = Decimal(str(raw.get("amount", 0)))
+        except InvalidOperation:
+            continue
+        amount = abs(signed)
+        if amount <= 0:
+            continue
+        ts = str(raw.get("transactionTimestamp") or "")
+        try:
+            occurred = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        except ValueError:
+            occurred = datetime.now(timezone.utc)
+        if occurred.tzinfo is None:
+            occurred = occurred.replace(tzinfo=timezone.utc)
+        narration_raw = raw.get("narration", "") or ""
+        narration = sanitize_narration(narration_raw)
+        parsed.append({
+            "amount": amount, "occurred": occurred, "ts": ts,
+            "narration": narration, "merchant": extract_merchant_name(narration_raw),
+            "tx_type": classify_transaction_type(raw.get("type", "DEBIT")),
+            "category": _categorize_narration(narration),
+            "dedup": compute_dedup_hash(user_id, raw.get("txnId", ""), signed, ts),
+            "velocity": NEUTRAL.as_kwargs(),
+        })
+
+    # 2) velocity features from the batch itself, so card-testing patterns in bank data are visible
+    _batch_velocity(parsed)
+
+    # 3) score expenses
+    scorer = _get_scorer()
+    items: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    for p in parsed:
+        score_pct, level, flagged, version = 0.0, "LOW", False, None
+        factors: list[dict[str, Any]] = []
+        if p["tx_type"] == "expense":
+            local = p["occurred"].astimezone(settings.tz)  # the model was trained on LOCAL hour, not UTC
+            res = scorer.score(amount=float(p["amount"]), category=p["category"], hour=local.hour,
+                               day_of_week=local.weekday(), **p["velocity"])
+            score_pct, level, flagged, version = res.score_pct, res.risk_level, res.is_flagged, res.model_version
+            factors = [{"feature": f.feature, "label": factor_label(f.feature, f.value), "value": f.value,
+                        "contribution": f.contribution, "direction": f.direction} for f in res.factors]
+        row = dict(
+            id=uuid.uuid4(), user_id=user_id, description=p["narration"][:200] or "Bank transaction",
+            merchant=p["merchant"][:120] if p["merchant"] else None, amount=p["amount"], category=p["category"],
+            transaction_type=p["tx_type"], occurred_at=p["occurred"], fraud_score=score_pct, risk_level=level,
+            is_flagged=flagged, fraud_factors=factors or null(), model_version=version,
+            bank_txn_hash=p["dedup"], source="bank_sync",
+        )
+        items.append((row, factors))
+
+    # 4) persist: ON CONFLICT DO NOTHING on bank_txn_hash replaces the old N+1 SELECT dedup and is race-free
+    inserted: set[str] = set()
+    async with _session() as s:
+        for i in range(0, len(items), 500):
+            chunk = [r for r, _ in items[i:i + 500]]
+            if not chunk:
+                continue
+            res = await s.execute(
+                pg_insert(Transaction).values(chunk)
+                .on_conflict_do_nothing(index_elements=["bank_txn_hash"])
+                .returning(Transaction.bank_txn_hash)
+            )
+            inserted.update(res.scalars().all())
+        await s.execute(
+            update(BankConnection).where(BankConnection.id == connection_id)
+            .values(last_synced_at=datetime.now(timezone.utc))
+        )
+
+    new_items = [(r, f) for r, f in items if r["bank_txn_hash"] in inserted]
+
+    # 5) follow-up jobs: budgets (never refreshed after sync before) + embeddings
+    touched = {(r["category"], month_key(r["occurred_at"])) for r, _ in new_items if r["transaction_type"] == "expense"}
+    for cat, month in touched:
+        celery_app.send_task("finmind.refresh_budget_spent", args=[str(user_id), cat, month])
+    if new_items:
+        celery_app.send_task("finmind.embed_pending")
+
+    # 6) live alerts, only for FRESH flagged rows: the first sync imports ~180 days of history and must not spam
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    fresh = [(r, f) for r, f in new_items if r["is_flagged"] and r["occurred_at"] >= cutoff]
+    if fresh:
+        rc = redis_sync.Redis.from_url(settings.redis_url, decode_responses=True)
+        try:
+            for r, f in fresh:
+                publish_alert_sync(rc, user_id, alert_payload(
+                    tx_id=r["id"], description=r["description"], amount=r["amount"], category=r["category"],
+                    risk_level=r["risk_level"], fraud_score=r["fraud_score"], factors=f,
+                    source="bank_sync", occurred_at=r["occurred_at"]))
+        finally:
+            rc.close()
+
+    log.info("Bank sync: inserted %d transactions for user %s", len(new_items), user_id)
+    return len(new_items)
 
 
 @celery_app.task(name="finmind.process_aa_data_session", **_RETRY)

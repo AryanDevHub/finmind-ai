@@ -12,6 +12,7 @@ const proxy = {
   "/api": {
     target,
     changeOrigin: false,
+    ws: true,
     rewrite: (p: string) => p.replace(/^\/api/, ""),
     cookiePathRewrite: { "/auth": "/api/auth" },
   },

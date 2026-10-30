@@ -1,20 +1,12 @@
-"""
-main.py — FinMind AI API (v3, async).
 
-Critical path  POST /transaction/add:
-    validate -> Redis velocity (1 Lua round trip) -> ONNX score + TreeSHAP (~1.3 ms, inline)
-    -> INSERT + COMMIT (asyncpg) -> respond -> [after response] publish Celery events.
-Nothing slow runs on that path. Embeddings, budget roll-ups, anomaly scoring and
-forecasting are Celery jobs; lost events are healed by beat reconciliation tasks.
-
-Identity is derived from the access token only (`/transactions/me`, never `/{user_id}`).
-Chat (/chat) runs the hybrid Text-to-SQL + pgvector agent in chatbot.py.
-"""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+import re
+import secrets
 import sys
 import uuid
 from contextlib import asynccontextmanager
@@ -27,10 +19,12 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(line_buffering=True)
 
-from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi import (BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket,
+                     WebSocketDisconnect, status)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import delete, func, or_, select, update
@@ -38,12 +32,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend import analytics, auth
+from backend import analytics, auth, embeddings
 from backend.aa_client import AAGatewayClient, verify_webhook_signature
+from backend.alerts import CTL_PREFIX, RECENT_PREFIX, AlertHub, alert_payload, factor_label as _factor_label, publish_alert
 from backend.auth import CurrentUser, get_current_user, get_redis
 from backend.celery_app import celery_app
 from backend.chatbot import GroqLLM, run_agent
-from backend.database import Budget, Transaction, User, BankConnection, dispose_engine, get_session, ping, spent_subquery
+from backend.database import BankConnection, Budget, Transaction, User, dispose_engine, get_session, ping, spent_subquery
+from backend.encryption import encrypt
 from backend.schemas import (
     AnomalyOut, AnomalyReport, BudgetOut, BudgetSet, Category, ChatRequest, ChatResponse, RiskFactorOut, RiskPreview,
     Token, ToolTraceOut, TransactionAddResponse, TransactionCreate, TransactionOut, UserOut, UserRegister,
@@ -60,20 +56,31 @@ RedisDep = Annotated[Redis, Depends(get_redis)]
 UserDep = Annotated[CurrentUser, Depends(get_current_user)]
 MonthQuery = Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
 
+WEBHOOK_MAX_AGE_SECONDS = 300
+
 
 # ───────────────────────────── App / lifespan ────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    redis: Redis | None = None
     try:
         settings = get_settings()
         redis = Redis.from_url(settings.redis_url, decode_responses=True, health_check_interval=30)
         app.state.redis = redis
         app.state.velocity = VelocityStore(redis)
-        app.state.scorer = FraudScorer(settings.model_dir)
+        app.state.hub = AlertHub(redis)
+        await app.state.hub.start()
+        # strict in prod: refuse to start with a silent heuristic fallback instead of the real model
+        app.state.scorer = FraudScorer(settings.model_dir, strict=settings.environment == "prod")
         app.state.tz = settings.tz
         app.state.llm = GroqLLM(settings.groq_api_key, settings.llm_model) if settings.groq_api_key else None
         if app.state.llm is None:
             log.warning("GROQ_API_KEY not set: /chat will return 503")
+        if settings.environment != "test":  # pre-load the embedding model so the first chat isn't slow
+            try:
+                await asyncio.to_thread(embeddings.embed_texts, ["warmup"])
+            except Exception:
+                log.warning("embedding warm-up failed; semantic search will load the model lazily", exc_info=True)
         scorer_ver = getattr(app.state.scorer, "model_version", "unknown")
         log.info("FinMind API startup complete (model %s)", scorer_ver)
         print(f"FinMind API startup complete (model {scorer_ver})", flush=True)
@@ -87,7 +94,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         try:
-            await redis.aclose()
+            await app.state.hub.stop()
+        except Exception:
+            pass
+        try:
+            if redis is not None:
+                await redis.aclose()
         except Exception:
             pass
         try:
@@ -98,7 +110,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 _settings = get_settings()
 app = FastAPI(
-    title="FinMind AI", version="3.0.0", lifespan=lifespan,
+    title="FinMind AI", version="3.1.0", lifespan=lifespan,
     docs_url=None if _settings.environment == "prod" else "/docs",
     redoc_url=None, openapi_url=None if _settings.environment == "prod" else "/openapi.json",
 )
@@ -113,35 +125,16 @@ app.add_middleware(
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    import traceback
-    traceback.print_exc(file=sys.stderr)
+    log.exception("unhandled error on %s %s", request.method, request.url.path)  # details go to logs, never to the client
     origin = request.headers.get("origin") or ""
     headers: dict[str, str] = {}
     if origin in _settings.cors_origin_list:
         headers["Access-Control-Allow-Origin"] = origin
         headers["Access-Control-Allow-Credentials"] = "true"
-    return JSONResponse(
-        status_code=500,
-        content={"detail": f"Database / Server Error: {exc}"},
-        headers=headers,
-    )
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"}, headers=headers)
 
 
 # ───────────────────────────── Helpers ───────────────────────────────────
-_FACTOR_LABELS = {
-    "amount": "Transaction amount", "hour": "Hour of day", "day_of_week": "Day of week",
-    "tx_count_5m": "Transactions in last 5 minutes", "tx_sum_24h": "Spend in last 24 hours",
-    "amount_to_avg_ratio": "Amount vs your usual spend",
-}
-
-
-def _factor_label(feature: str, value: float = 1.0) -> str:
-    """One-hot category features are 1 when the tx IS that category and 0 when it is not; the label must say which."""
-    if feature.startswith("cat_"):
-        return f"Category is {feature[4:]}" if value >= 0.5 else f"Category is not {feature[4:]}"
-    return _FACTOR_LABELS.get(feature, feature)
-
-
 def _score_expense(st: Any, amount: float, category: str, feats: Any, now: datetime) -> tuple[Any, list[RiskFactorOut]]:
     """ONNX (~10 us) + TreeSHAP (~1.2 ms): cheaper inline than a thread hop. Shared by /add and /preview."""
     local = now.astimezone(st.tz)
@@ -188,6 +181,17 @@ async def _record_login_failure(redis: Redis, key: str) -> None:
             await p.execute()
     except RedisError:
         pass
+
+
+def _aa_client() -> AAGatewayClient:
+    """Build the Account Aggregator client. In prod real credentials are mandatory (no mock-key fallback)."""
+    s = get_settings()
+    if s.environment == "prod" and not (s.aa_api_key and s.aa_api_secret and s.aa_webhook_secret):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Bank sync is not configured on this server.")
+    return AAGatewayClient(
+        base_url=s.aa_base_url, api_key=s.aa_api_key or "sandbox-mock-key",
+        api_secret=s.aa_api_secret or "", webhook_secret=s.aa_webhook_secret or "",
+    )
 
 
 # ───────────────────────────── Health ────────────────────────────────────
@@ -278,7 +282,9 @@ async def logout(
     """Works even with an expired access token: the refresh family is always revoked."""
     if token:
         try:
-            await auth.revoke_access_token(redis, auth.decode_access_token(token))
+            cu = auth.decode_access_token(token)
+            await auth.revoke_access_token(redis, cu)
+            await redis.publish(f"{CTL_PREFIX}{cu.id}", "close")  # every API worker closes this user's live-alert sockets
         except HTTPException:
             pass  # expired or malformed: nothing left to revoke
         except (RedisError, ConnectionError, OSError):
@@ -329,6 +335,12 @@ async def add_transaction(
     ))
     await session.commit()
     background.add_task(_publish_transaction_events, tx_id, user.id, tx.category, month_key(now), is_expense)
+
+    if flagged:  # live push to the user's open dashboards (best effort: never fails the request)
+        await publish_alert(st.redis, user.id, alert_payload(
+            tx_id=tx_id, description=tx.description, amount=tx.amount, category=tx.category,
+            risk_level=level, fraud_score=score_pct, factors=[f.model_dump() for f in factors],
+            source="manual", occurred_at=now))
 
     return TransactionAddResponse(
         id=tx_id, fraud_score=score_pct, risk_level=level, is_flagged=flagged,  # type: ignore[arg-type]
@@ -496,11 +508,6 @@ async def refresh_analytics(redis: RedisDep, user: UserDep) -> dict[str, str]:
 
 
 # ───────────────────────────── Bank Connection (AA) ──────────────────────
-import hashlib
-import re
-from pydantic import BaseModel, Field
-
-
 class BankConnectRequest(BaseModel):
     phone: str = Field(..., description="10-digit Indian mobile number")
 
@@ -535,28 +542,28 @@ async def connect_bank(
     if not re.fullmatch(r"^[6-9]\d{9}$", clean_phone):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Invalid 10-digit Indian mobile number")
 
-    # Rate limited: max 3 per user per hour
+    # Rate limited: max 3 per user per hour (limiter fails open if Redis is down, like the others)
     rl_key = f"bank_connect_rl:{user.id}"
-    attempts = await redis.incr(rl_key)
-    if attempts == 1:
-        await redis.expire(rl_key, 3600)
-    if attempts > 3:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many connection attempts. Max 3 per hour.")
+    try:
+        attempts = await redis.incr(rl_key)
+        if attempts == 1:
+            await redis.expire(rl_key, 3600)
+        if attempts > 3:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many connection attempts. Max 3 per hour.")
+    except RedisError:
+        log.warning("bank connect rate limiter unavailable")
 
-    settings = get_settings()
-    client = AAGatewayClient(
-        base_url=settings.aa_base_url,
-        api_key=settings.aa_api_key or "sandbox-mock-key",
-        api_secret=settings.aa_api_secret or "",
-        webhook_secret=settings.aa_webhook_secret or "",
-    )
+    client = _aa_client()
     try:
         consent_data = await client.create_consent_request(user.id, clean_phone)
     except Exception as exc:
         log.error("Failed to create consent request: %s", exc)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Account Aggregator error: {exc}")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Account Aggregator error. Please try again.") from None
     finally:
         await client.close()
+
+    if not consent_data.get("consent_id"):
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Account Aggregator returned no consent id.")
 
     phone_hash = hashlib.sha256(clean_phone.encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
@@ -573,9 +580,14 @@ async def connect_bank(
         status="PENDING",
         consent_start=now,
         consent_expiry=expiry,
+        encrypted_consent_artifact=encrypt(json.dumps(consent_data)),  # AES-256-GCM at rest
     )
     session.add(connection)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "This consent is already registered.") from None
 
     return {
         "consent_id": consent_data["consent_id"],
@@ -594,15 +606,9 @@ async def list_bank_connections(session: SessionDep, user: UserDep) -> list[Bank
     ).scalars().all()
     return [
         BankConnectionOut(
-            id=r.id,
-            fip_id=r.fip_id,
-            fip_name=r.fip_name,
-            status=r.status,
-            consent_id=r.consent_id,
-            consent_start=r.consent_start,
-            consent_expiry=r.consent_expiry,
-            last_synced_at=r.last_synced_at,
-            created_at=r.created_at,
+            id=r.id, fip_id=r.fip_id, fip_name=r.fip_name, status=r.status, consent_id=r.consent_id,
+            consent_start=r.consent_start, consent_expiry=r.consent_expiry,
+            last_synced_at=r.last_synced_at, created_at=r.created_at,
         )
         for r in rows
     ]
@@ -625,19 +631,13 @@ async def sync_bank_connection(
     if conn.status != "ACTIVE":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Cannot sync connection with status '{conn.status}'")
 
-    settings = get_settings()
-    client = AAGatewayClient(
-        base_url=settings.aa_base_url,
-        api_key=settings.aa_api_key or "sandbox-mock-key",
-        api_secret=settings.aa_api_secret or "",
-        webhook_secret=settings.aa_webhook_secret or "",
-    )
+    client = _aa_client()
     try:
         session_info = await client.create_data_session(conn.consent_id)
         session_id = session_info["session_id"]
     except Exception as exc:
         log.error("Failed to create AA data session: %s", exc)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Failed to initiate bank sync: {exc}")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Failed to initiate bank sync.") from None
     finally:
         await client.close()
 
@@ -660,13 +660,7 @@ async def revoke_bank_connection(
     if not conn:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Bank connection not found")
 
-    settings = get_settings()
-    client = AAGatewayClient(
-        base_url=settings.aa_base_url,
-        api_key=settings.aa_api_key or "sandbox-mock-key",
-        api_secret=settings.aa_api_secret or "",
-        webhook_secret=settings.aa_webhook_secret or "",
-    )
+    client = _aa_client()
     try:
         await client.revoke_consent(conn.consent_id)
     except Exception as exc:
@@ -676,6 +670,20 @@ async def revoke_bank_connection(
 
     conn.status = "REVOKED"
     await session.commit()
+
+
+def _event_too_old(event: dict[str, Any]) -> bool:
+    """Replay protection: if the gateway stamps the event, reject anything older than WEBHOOK_MAX_AGE_SECONDS."""
+    raw = event.get("timestamp") or event.get("eventTime")
+    if not raw:
+        return False
+    try:
+        ts = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - ts).total_seconds() > WEBHOOK_MAX_AGE_SECONDS
 
 
 @app.post("/api/webhooks/account-aggregator", status_code=status.HTTP_200_OK)
@@ -697,6 +705,10 @@ async def handle_aa_webhook(
         event = json.loads(raw_body)
     except Exception:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid JSON body")
+    if not isinstance(event, dict):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid event")
+    if _event_too_old(event):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Stale webhook event")
 
     event_type = event.get("type") or event.get("eventType") or ""
     consent_id = event.get("consentId") or event.get("ConsentStatusNotification", {}).get("consentId")
@@ -719,19 +731,16 @@ async def handle_aa_webhook(
                     await session.commit()
                     # Trigger initial sync
                     try:
-                        client = AAGatewayClient(
-                            base_url=settings.aa_base_url,
-                            api_key=settings.aa_api_key or "sandbox-mock-key",
-                            api_secret=settings.aa_api_secret or "",
-                            webhook_secret=settings.aa_webhook_secret or "",
-                        )
-                        session_info = await client.create_data_session(conn.consent_id)
-                        await client.close()
+                        client = _aa_client()
+                        try:
+                            session_info = await client.create_data_session(conn.consent_id)
+                        finally:
+                            await client.close()
                         await _enqueue("finmind.process_aa_data_session", session_info["session_id"], str(conn.user_id), str(conn.id))
                     except Exception as exc:
                         log.error("Failed to trigger initial sync after consent approval: %s", exc)
                 elif status_val in ("REVOKED", "EXPIRED", "REJECTED", "FAILED"):
-                    conn.status = "REVOKED" if status_val == "REVOKED" else ("EXPIRED" if status_val == "EXPIRED" else "REVOKED")
+                    conn.status = "EXPIRED" if status_val == "EXPIRED" else "REVOKED"
                     await session.commit()
 
     elif event_type == "SESSION_STATUS_UPDATE" or "FIStatusNotification" in event:
@@ -742,7 +751,6 @@ async def handle_aa_webhook(
             or ""
         ).upper()
         if session_id and (session_status in ("COMPLETED", "READY", "SUCCESS") or not session_status):
-            # Find bank connection by consent_id if available or session lookup
             if consent_id:
                 conn = (
                     await session.execute(
@@ -779,6 +787,48 @@ async def chat(req: ChatRequest, request: Request, redis: RedisDep, user: UserDe
     return ChatResponse(reply=result.reply, tool_trace=[ToolTraceOut(**e) for e in result.trace])
 
 
+# ───────────────────────────── Live alerts (WebSocket) ───────────────────
+@app.post("/ws/ticket")
+async def ws_ticket(redis: RedisDep, user: UserDep) -> dict[str, str]:
+    """One-time, 30 s ticket: browsers can't send an Authorization header on a WebSocket, and a JWT in the
+    URL would end up in proxy logs. Also makes cross-site WebSocket hijacking impossible (no ticket, no socket)."""
+    ticket = secrets.token_urlsafe(32)
+    try:
+        await redis.set(f"ws_ticket:{ticket}", str(user.id), ex=30)
+    except RedisError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Live alerts unavailable") from None
+    return {"ticket": ticket}
+
+
+@app.websocket("/ws/alerts")
+async def ws_alerts(ws: WebSocket, ticket: Annotated[str, Query(min_length=20, max_length=100)]) -> None:
+    st = ws.app.state
+    try:
+        uid = await st.redis.getdel(f"ws_ticket:{ticket}")  # atomic: a ticket works exactly once
+    except RedisError:
+        await ws.close(code=1011)
+        return
+    if not uid:
+        await ws.close(code=4401)
+        return
+    if not await st.hub.connect(uid, ws):
+        await ws.close(code=4429)
+        return
+    try:
+        try:
+            raw = await st.redis.lrange(f"{RECENT_PREFIX}{uid}", 0, 19)
+        except RedisError:
+            raw = []
+        await ws.send_json({"type": "hello", "backlog": [json.loads(x) for x in reversed(raw)]})
+        while True:
+            if await ws.receive_text() == "ping":
+                await ws.send_text('{"type":"pong"}')
+    except WebSocketDisconnect:
+        pass
+    finally:
+        st.hub.disconnect(uid, ws)
+
+
 # ───────────────────────────── Account ───────────────────────────────────
 @app.delete("/account/reset", status_code=status.HTTP_204_NO_CONTENT)
 async def reset_account(request: Request, session: SessionDep, user: UserDep) -> None:
@@ -787,5 +837,6 @@ async def reset_account(request: Request, session: SessionDep, user: UserDep) ->
     await session.commit()
     try:
         await request.app.state.velocity.clear(user.id)
+        await request.app.state.redis.delete(f"{RECENT_PREFIX}{user.id}")
     except RedisError:
         log.warning("could not clear velocity windows for %s", user.id)

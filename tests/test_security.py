@@ -1,4 +1,4 @@
-"""Tests for security hardening: token rotation, replay detection, BOLA, encryption."""
+"""Tests for security hardening: token rotation, replay detection, BOLA, encryption, fail-closed auth, secrets."""
 from __future__ import annotations
 
 import base64
@@ -9,13 +9,12 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import jwt
 import pytest
-import pytest_asyncio
+from pydantic import ValidationError
+from redis.exceptions import RedisError
 
 from backend.auth import decode_access_token
-from backend.database import BankConnection
 from backend.encryption import decrypt, encrypt
 from backend.settings import Settings, get_settings
-from tests.conftest import Account
 
 pytestmark = pytest.mark.asyncio
 
@@ -226,6 +225,7 @@ async def test_bola_bank_connections(alice, bob):
     assert len(alice_conns) > 0
     alice_conn = next(c for c in alice_conns if c["consent_id"] == consent_id)
     alice_conn_id = alice_conn["id"]
+    assert "encrypted_consent_artifact" not in alice_conn  # ciphertext never leaves the server
 
     # Bob cannot see Alice's bank connection
     bob_conns = (await bob.client.get("/api/bank/connections", headers=bob.h)).json()
@@ -372,3 +372,48 @@ async def test_user_id_from_token_only(alice, app):
             if path.startswith(prefix):
                 assert "{user_id}" not in path
                 assert "{userId}" not in path
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 14. Auth Fails Closed When The Revocation Store Is Down
+# ─────────────────────────────────────────────────────────────────────────────
+async def test_auth_fails_closed_when_redis_is_down(alice, app):
+    """If the token blacklist cannot be consulted, requests are refused (503), never waved through."""
+    with patch.object(app.state.redis, "exists", AsyncMock(side_effect=RedisError("redis down"))):
+        r = await alice.client.get("/auth/me", headers=alice.h)
+    assert r.status_code == 503
+    assert "unavailable" in r.json()["detail"].lower()
+
+    # and it recovers once Redis is back
+    r_ok = await alice.client.get("/auth/me", headers=alice.h)
+    assert r_ok.status_code == 200
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 15. Signing Key Must Be Strong (no default, no silent padding)
+# ─────────────────────────────────────────────────────────────────────────────
+def test_secret_key_must_be_at_least_32_chars():
+    """A short SECRET_KEY is rejected outright instead of being padded into something that looks valid."""
+    with pytest.raises(ValidationError):
+        Settings(secret_key="too-short")
+    with pytest.raises(ValidationError):
+        Settings(secret_key="x" * 31)
+    assert Settings(secret_key="x" * 32).secret_key == "x" * 32
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 16. Token Typing / Signature Checks
+# ─────────────────────────────────────────────────────────────────────────────
+async def test_forged_and_wrong_type_tokens_rejected(client, alice):
+    """A token signed with another key, or not typed 'access', is rejected."""
+    s = get_settings()
+    now = datetime.now(timezone.utc)
+    base = {"sub": str(alice.id), "jti": uuid.uuid4().hex, "iat": now, "exp": now + timedelta(minutes=5)}
+
+    forged = jwt.encode({**base, "typ": "access"}, "an-attacker-key-that-is-32-chars-long!", algorithm=s.jwt_algorithm)
+    r1 = await client.get("/transactions/me", headers={"Authorization": f"Bearer {forged}"})
+    assert r1.status_code == 401
+
+    wrong_type = jwt.encode({**base, "typ": "refresh"}, s.secret_key, algorithm=s.jwt_algorithm)
+    r2 = await client.get("/transactions/me", headers={"Authorization": f"Bearer {wrong_type}"})
+    assert r2.status_code == 401

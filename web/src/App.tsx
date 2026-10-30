@@ -13,6 +13,7 @@ import { Sidebar, NAV } from "@/components/Sidebar";
 import { TopBar } from "@/components/TopBar";
 import { TransactionsView } from "@/components/TransactionsView";
 import { useBankConnections } from "@/lib/bankSync";
+import { useFraudAlerts } from "@/hooks/useFraudAlerts";
 import { useHeartbeat } from "@/hooks/useHeartbeat";
 import { useHashRoute } from "@/hooks/useHashRoute";
 import { useAuth } from "@/lib/auth";
@@ -28,6 +29,10 @@ function Shell({ user }: { user: User }) {
   const [docked, setDocked] = useState(false);
   const heartbeat = useHeartbeat();
   const { data: txs } = useTransactions();
+
+  // Real-time fraud alerts over WebSocket. Only mounted while logged in (Shell
+  // renders only for an authenticated user), so the socket closes on logout.
+  useFraudAlerts();
 
   const { data: bankConns, isLoading: bankLoading, refetch: refetchBank } = useBankConnections();
 
@@ -64,7 +69,7 @@ function Shell({ user }: { user: User }) {
             <motion.div key={route} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
               {route === "dashboard" && <Dashboard onAdd={openAdd} goTo={go} />}
               {route === "bank" && (
-                <div className="max-w-4xl mx-auto">
+                <div className="mx-auto max-w-4xl">
                   <BankConnectCard
                     connections={bankConns}
                     isLoading={bankLoading}

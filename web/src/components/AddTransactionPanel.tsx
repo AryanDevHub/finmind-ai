@@ -18,7 +18,9 @@ const PRESETS = [100, 500, 1000, 5000];
 
 /**
  * Glass modal (bottom sheet on phones) for adding a transaction. While you type, a debounced, read-only
- * request asks the model what it WOULD say (nothing is stored); on submit you get the real, recorded verdict.
+ * request asks the model what it WOULD say (nothing is stored); on submit you get the real, recorded score.
+ * Manually entered transactions get a risk ESTIMATE: nobody defrauds themselves by typing an expense, so
+ * fraud alerts are a bank-sync feature.
  */
 export function AddTransactionPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast();
@@ -55,8 +57,8 @@ export function AddTransactionPanel({ open, onClose }: { open: boolean; onClose:
       {
         onSuccess: (res) => {
           setResult(res);
-          if (res.is_flagged) toast.push({ tone: "error", title: `Flagged ${res.risk_level}`, body: `${description.trim()} scored ${res.fraud_score.toFixed(1)}% fraud risk.` });
-          else toast.push({ tone: "success", title: "Transaction added", body: type === "expense" ? `Risk ${res.risk_level} · ${res.fraud_score.toFixed(1)}%` : formatINR(amount) });
+          if (res.is_flagged) toast.push({ tone: "warn", title: `${res.risk_level} risk estimate`, body: `${description.trim()} scored ${res.fraud_score.toFixed(1)}% (estimate for a manual entry).` });
+          else toast.push({ tone: "success", title: "Transaction added", body: type === "expense" ? `Risk estimate ${res.risk_level} · ${res.fraud_score.toFixed(1)}%` : formatINR(amount) });
         },
       },
     );
@@ -79,7 +81,7 @@ export function AddTransactionPanel({ open, onClose }: { open: boolean; onClose:
             <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4">
               <div>
                 <h2 className="text-base font-bold">Add transaction</h2>
-                <p className="text-xs text-ink-3">Scored in real time · <kbd className="rounded bg-white/10 px-1 text-[10px]">Ctrl</kbd>+<kbd className="rounded bg-white/10 px-1 text-[10px]">Enter</kbd> to save</p>
+                <p className="text-xs text-ink-3">Risk estimate in real time · <kbd className="rounded bg-white/10 px-1 text-[10px]">Ctrl</kbd>+<kbd className="rounded bg-white/10 px-1 text-[10px]">Enter</kbd> to save</p>
               </div>
               <button onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-ink-3 hover:bg-white/5 hover:text-ink-1"><X className="h-5 w-5" /></button>
             </div>
@@ -91,11 +93,12 @@ export function AddTransactionPanel({ open, onClose }: { open: boolean; onClose:
                   {type === "expense" ? (
                     <div className="grid items-center gap-6 md:grid-cols-[230px_1fr]">
                       <div className="flex justify-center"><FraudGauge value={result.fraud_score} level={result.risk_level} /></div>
-                      <div><p className="label mb-3">Why this score</p><ShapBars factors={result.risk_factors} />
+                      <div><p className="label mb-3">Why this estimate</p><ShapBars factors={result.risk_factors} />
+                        <p className="mt-3 text-xs leading-relaxed text-ink-3">Scores on manually entered transactions are illustrative. Fraud alerts apply to bank-synced transactions.</p>
                         {result.degraded && <p className="mt-3 text-xs text-warn">Velocity data was unavailable, so this score used neutral defaults and may understate risk.</p>}
                       </div>
                     </div>
-                  ) : <p className="text-sm text-ink-2">Income is recorded but not fraud-scored.</p>}
+                  ) : <p className="text-sm text-ink-2">Income is recorded but not risk-scored.</p>}
                   <div className="mt-6 flex justify-end gap-3">
                     <button className="btn-ghost" onClick={() => { setResult(null); setAmountText(""); setDescription(""); setMerchant(""); add.reset(); amountRef.current?.focus(); }}>Add another</button>
                     <button className="btn-primary" onClick={onClose}>Done</button>
@@ -166,7 +169,7 @@ export function AddTransactionPanel({ open, onClose }: { open: boolean; onClose:
                   <aside aria-live="polite" className="rounded-2xl border border-white/[0.07] bg-void/40 p-4">
                     <p className="label flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5 text-signal" /> Live risk estimate</p>
                     {type === "income" ? (
-                      <p className="mt-6 text-sm text-ink-3">Income isn't fraud-scored.</p>
+                      <p className="mt-6 text-sm text-ink-3">Income isn't risk-scored.</p>
                     ) : !validAmount ? (
                       <p className="mt-6 text-sm text-ink-3">Enter an amount to see how the model rates it.</p>
                     ) : !p ? (
@@ -176,6 +179,7 @@ export function AddTransactionPanel({ open, onClose }: { open: boolean; onClose:
                         <FraudGauge value={p.fraud_score} level={p.risk_level} size={200} />
                         <div className="w-full"><ShapBars factors={p.risk_factors} compact /></div>
                         <p className="text-[11px] leading-relaxed text-ink-4">Estimate only. Nothing is saved yet, and the final score also reflects the exact time of submission.</p>
+                        <p className="text-[11px] leading-relaxed text-ink-4">Scores on manually entered transactions are illustrative. Fraud alerts apply to bank-synced transactions.</p>
                       </div>
                     )}
                   </aside>

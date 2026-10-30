@@ -34,6 +34,7 @@ export default {
         gain: "#10B981",        // Income / savings
         warn: "#F59E0B",        // Medium risk / warnings
         danger: "#EF4444",      // Fraud / critical risk
+        signal: "#22D3EE",      // Accent used by bg-signal / text-signal / border-signal
       },
       fontFamily: {
         sans: ['"Plus Jakarta Sans Variable"', "Inter", "system-ui", "-apple-system", "sans-serif"],

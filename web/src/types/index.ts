@@ -14,6 +14,8 @@ export type TransactionType = "income" | "expense";
 export type RiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 /** Session-level threat indicator derived from recent flagged activity (see lib/risk.ts). */
 export type ThreatLevel = "clear" | "moderate" | "high";
+/** Where a transaction came from. Only bank-synced rows get a real fraud verdict; manual rows get a risk estimate. */
+export type TransactionSource = "manual" | "bank_sync";
 
 export interface User {
   id: string;
@@ -46,6 +48,7 @@ export interface Transaction {
   is_flagged: boolean;
   fraud_factors: SHAPValue[] | null;
   is_anomaly: boolean;
+  source: TransactionSource;
 }
 
 export interface NewTransaction {
@@ -85,7 +88,7 @@ export interface Budget {
   over_budget: boolean;
 }
 
-/** Aggregates behind the "Active Fraud Flags" card and the global threat pulse. */
+/** Aggregates behind the "ML Fraud Alerts" card and the global threat pulse. */
 export interface FraudMetrics {
   flaggedCount: number;
   criticalCount: number;

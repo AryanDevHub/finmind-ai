@@ -20,6 +20,7 @@ ORT session and the LightGBM booster are safe for concurrent `predict` calls.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal
@@ -30,6 +31,15 @@ import onnxruntime as ort
 
 RiskLevel = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 _DEFAULT_DIR: Final[Path] = Path(__file__).resolve().parent
+log = logging.getLogger("finmind.ml")
+
+# Used ONLY when artifacts are missing and strict=False (dev/test). Never in prod.
+_FALLBACK_TIERS: Final[dict[str, float]] = {"medium": 0.3, "high": 0.6, "critical": 0.85}
+_FALLBACK_FEATURES: Final[list[str]] = [
+    "amount", "hour", "day_of_week", "tx_count_5m", "tx_sum_24h", "amount_to_avg_ratio",
+    *(f"cat_{c}" for c in ("Food", "Transport", "Shopping", "Entertainment", "Bills",
+                           "Health", "Education", "Salary", "Investment", "Other")),
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,18 +63,30 @@ class ScoreResult:
 class FraudScorer:
     """Thread-safe, load-once fraud scorer."""
 
-    def __init__(self, model_dir: Path | str | None = None) -> None:
+    def __init__(self, model_dir: Path | str | None = None, *, strict: bool = False) -> None:
+        """strict=True (production): refuse to start if any model artifact is missing,
+        instead of silently serving the `amount / 10000` fallback heuristic."""
         d = Path(model_dir) if model_dir else _DEFAULT_DIR
-        self.feature_names: list[str] = json.loads((d / "feature_names.json").read_text())
-        metrics = json.loads((d / "model_metrics.json").read_text())
-        self.model_version: str = metrics["model_version"]
-        self._tiers: dict[str, float] = metrics["thresholds"]
-
-        cal = json.loads((d / "calibrator.json").read_text())
-        self._cal_x = np.asarray(cal["x"], dtype=np.float64)
-        self._cal_y = np.asarray(cal["y"], dtype=np.float64)
+        self.degraded = False
+        self._sess = None
+        self._booster = None
+        self._in = ""
+        self._prob_out = ""
+        self.model_version: str = "fallback-heuristic"
+        self._tiers: dict[str, float] = dict(_FALLBACK_TIERS)
+        self._cal_x = np.asarray([0.0, 1.0], dtype=np.float64)
+        self._cal_y = np.asarray([0.0, 1.0], dtype=np.float64)
+        self.feature_names: list[str] = list(_FALLBACK_FEATURES)
 
         try:
+            self.feature_names = json.loads((d / "feature_names.json").read_text())
+            metrics = json.loads((d / "model_metrics.json").read_text())
+            self.model_version = metrics["model_version"]
+            self._tiers = metrics["thresholds"]
+            cal = json.loads((d / "calibrator.json").read_text())
+            self._cal_x = np.asarray(cal["x"], dtype=np.float64)
+            self._cal_y = np.asarray(cal["y"], dtype=np.float64)
+
             so = ort.SessionOptions()
             so.intra_op_num_threads = 1
             so.inter_op_num_threads = 1
@@ -73,17 +95,21 @@ class FraudScorer:
             )
             self._in = self._sess.get_inputs()[0].name
             self._prob_out = self._sess.get_outputs()[1].name
-        except Exception as e:
-            import logging
-            logging.getLogger("finmind.ml").warning("Could not load ONNX model (%s): fallback active", e)
-            self._sess = None
-
-        try:
             self._booster = lgb.Booster(model_file=str(d / "lgbm_booster.txt"))
-        except Exception as e:
-            import logging
-            logging.getLogger("finmind.ml").warning("Could not load LightGBM booster (%s): fallback active", e)
+        except Exception as e:  # missing/corrupt artifact
+            self._sess = None
             self._booster = None
+            self.degraded = True
+            if strict:
+                raise RuntimeError(
+                    f"Fraud model artifacts missing or unreadable in {d} ({e}). "
+                    "Run: python ml_models/train_fraud_model.py"
+                ) from e
+            log.error("Fraud model could not be loaded (%s): SERVING FALLBACK HEURISTIC", e)
+            # reset to a consistent fallback state; version is visible in the DB and API response
+            self.model_version = "fallback-heuristic"
+            self._tiers = dict(_FALLBACK_TIERS)
+            self.feature_names = list(_FALLBACK_FEATURES)
 
         self._idx = {n: i for i, n in enumerate(self.feature_names)}
         self._categories = [n.removeprefix("cat_") for n in self.feature_names if n.startswith("cat_")]

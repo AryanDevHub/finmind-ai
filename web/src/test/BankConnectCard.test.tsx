@@ -60,8 +60,8 @@ describe("BankConnectCard", () => {
     expect(screen.getByText("Action Required")).toBeInTheDocument();
     expect(screen.getByText("Never synced")).toBeInTheDocument();
 
-    expect(screen.getByText("Read-Only Access")).toBeInTheDocument();
-    expect(screen.getByText("No Login Details Stored")).toBeInTheDocument();
+    expect(screen.getByText("Read-Only Statement Access")).toBeInTheDocument();
+    expect(screen.getByText("Zero Password Storage")).toBeInTheDocument();
     expect(screen.getByText("Revoke Consent Anytime")).toBeInTheDocument();
   });
 

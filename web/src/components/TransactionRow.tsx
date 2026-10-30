@@ -19,13 +19,16 @@ interface Props {
 
 /**
  * Precision Ledger Row
- * Clean row styling, expandable ML fraud diagnostic drawer with SHAP explainability.
+ * Clean row styling, expandable ML diagnostic drawer with SHAP explainability.
+ * Bank-synced rows show "ML Fraud Diagnostics"; manually entered rows show a "Risk estimate",
+ * because nobody defrauds themselves by typing an expense.
  */
 export function TransactionRow({ tx, onDelete, defaultOpen = false }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const [confirming, setConfirming] = useState(false);
   const { icon: Icon, color } = CATEGORY_META[tx.category];
   const expense = tx.transaction_type === "expense";
+  const bank = tx.source === "bank_sync";
 
   useEffect(() => {
     if (!confirming) return;
@@ -48,6 +51,7 @@ export function TransactionRow({ tx, onDelete, defaultOpen = false }: Props) {
         <span className="block truncate text-xs font-semibold text-ink-1">{tx.description}</span>
         <span className="mt-0.5 block truncate text-[11px] text-ink-3">
           {tx.category}{tx.merchant ? ` · ${tx.merchant}` : ""} · {formatWhen(tx.occurred_at)}
+          {bank ? " · Bank" : ""}
         </span>
       </span>
 
@@ -56,7 +60,7 @@ export function TransactionRow({ tx, onDelete, defaultOpen = false }: Props) {
         <span className={clsx("num text-xs font-bold", expense ? "text-ink-1" : "text-emerald")}>
           {expense ? "−" : "+"}{formatINR(tx.amount).replace("−", "")}
         </span>
-        {expense && <RiskBadge level={tx.risk_level} />}
+        {expense && <RiskBadge level={tx.risk_level} estimate={!bank} />}
       </span>
 
       {expense && (
@@ -81,7 +85,7 @@ export function TransactionRow({ tx, onDelete, defaultOpen = false }: Props) {
       <div
         className={clsx(
           "glass my-1.5 overflow-hidden transition-all",
-          tx.is_flagged && "!border-danger/40 bg-danger/[0.02]"
+          tx.is_flagged && bank && "!border-danger/40 bg-danger/[0.02]"
         )}
       >
         {expense ? (
@@ -110,8 +114,15 @@ export function TransactionRow({ tx, onDelete, defaultOpen = false }: Props) {
               <div className="border-t border-border bg-surface/30 p-4 sm:p-5">
                 <div className="mb-3.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand">
                   <Sparkles className="h-3 w-3" />
-                  <span>ML Fraud Diagnostics</span>
+                  <span>{bank ? "ML Fraud Diagnostics" : "Risk estimate"}</span>
                 </div>
+
+                {!bank && (
+                  <p className="mb-3 text-[11px] leading-relaxed text-ink-3">
+                    You entered this transaction manually, so this score is an illustrative estimate, not a fraud verdict.
+                    Fraud alerts apply to bank-synced transactions.
+                  </p>
+                )}
 
                 <div className="grid items-center gap-6 md:grid-cols-[200px_1fr]">
                   <div className="flex justify-center">

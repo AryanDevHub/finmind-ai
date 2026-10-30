@@ -90,6 +90,9 @@ class TransactionOut(BaseModel):
     is_flagged: bool
     fraud_factors: list[dict[str, Any]] | None = None
     is_anomaly: bool = False
+    # "bank_sync" = imported via Account Aggregator (real fraud scoring); "manual" = typed in by the user
+    # (shown in the UI as a risk ESTIMATE, not a fraud verdict).
+    source: str = "manual"
 
 
 class BudgetSet(BaseModel):

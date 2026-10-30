@@ -130,7 +130,8 @@ async def get_current_user(token: str = Depends(_oauth2), redis: Redis = Depends
     try:
         revoked = await redis.exists(f"{_BLACKLIST_PREFIX}{user.jti}")
     except (RedisError, ConnectionError, OSError):
-        revoked = False
+        # Fail CLOSED: a revocation list we cannot consult is not a revocation list.
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Session store unavailable") from None
     if revoked:
         raise credentials_error("Token has been revoked")
     return user

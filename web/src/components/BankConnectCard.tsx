@@ -12,7 +12,7 @@ import {
   Unlink,
   X,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { GlassCard } from "./ui/GlassCard";
 import { Skeleton } from "./ui/Skeleton";
 import { useToast } from "./ui/Toast";
@@ -65,6 +65,10 @@ export function BankConnectCard({ connections, isLoading, onRefresh }: Props) {
   const [isConnecting, setIsConnecting] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+
+  // The sync endpoint only QUEUES a job (HTTP 202), so refetch again shortly after to pick up the result.
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(refreshTimer.current), []);
 
   const handleConnect = async (e: FormEvent) => {
     e.preventDefault();
@@ -119,11 +123,13 @@ export function BankConnectCard({ connections, isLoading, onRefresh }: Props) {
     try {
       await api(`/api/bank/sync/${connId}`, { method: "POST" });
       toast.push({
-        tone: "success",
-        title: "Sync Complete",
-        body: `Updated transactions for ${bankName}.`,
+        tone: "info",
+        title: "Sync queued",
+        body: `New transactions from ${bankName} will appear shortly.`,
       });
       onRefresh();
+      clearTimeout(refreshTimer.current);
+      refreshTimer.current = setTimeout(onRefresh, 5000);
     } catch (err) {
       const msg = err instanceof ApiError ? err.detail : `Could not sync ${bankName}.`;
       toast.push({
@@ -396,6 +402,7 @@ export function BankConnectCard({ connections, isLoading, onRefresh }: Props) {
                 <button
                   onClick={() => setModalOpen(false)}
                   disabled={isConnecting}
+                  aria-label="Close"
                   className="rounded-lg p-1.5 text-ink-3 hover:bg-surface hover:text-ink-1"
                 >
                   <X className="h-4 w-4" />

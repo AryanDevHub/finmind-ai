@@ -44,11 +44,14 @@ export function Dashboard({ onAdd, goTo }: { onAdd: () => void; goTo: (r: Route)
     const now = new Date();
     const totals = monthTotals(txs, now);
     const month = categoryBreakdown(txs, "month", now);
+    // Fraud alerts are a bank-sync feature: manually typed transactions only get a risk ESTIMATE,
+    // so they are excluded from the alert count and the global threat level.
+    const bankTxs = txs.filter((t) => t.source === "bank_sync");
     return {
       now,
       totals,
       rate: savingsRate(totals.inflow, totals.outflow),
-      fraud: computeFraudMetrics(txs, now),
+      fraud: computeFraudMetrics(bankTxs, now),
       slices: scope === "month" && month.length ? month : categoryBreakdown(txs, "all", now),
       monthHasSpend: month.length > 0,
       flow: flowByMonth(txs, 6, now),
@@ -166,7 +169,7 @@ export function Dashboard({ onAdd, goTo }: { onAdd: () => void; goTo: (r: Route)
           pulse={fraud.threat !== "clear"}
           hint={
             <span className="num">
-              {fraud.recentFlagged} flagged · {formatINR(fraud.amountAtRisk)} at risk
+              {fraud.recentFlagged} flagged · {formatINR(fraud.amountAtRisk)} at risk · bank-synced
             </span>
           }
           visual={

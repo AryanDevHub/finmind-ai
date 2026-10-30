@@ -10,6 +10,7 @@ import type { RiskLevel } from "@/types";
 import { FraudGauge } from "./FraudGauge";
 import { Logo } from "./Logo";
 
+// Illustrative examples only: they show what the gauge looks like, not live data.
 const DEMO: { v: number; level: RiskLevel; label: string }[] = [
   { v: 6, level: "LOW", label: "₹450 · Food & Groceries · 1:20 PM" },
   { v: 41, level: "MEDIUM", label: "₹8,999 · Electronics · 9:05 PM" },
@@ -51,6 +52,8 @@ export function AuthScreen() {
             ? "Too many failed attempts. Try again in a few minutes."
             : err.status === 409
             ? "That username or email is already registered."
+            : err.status === 503
+            ? "Service temporarily unavailable. Please try again shortly."
             : err.detail
           : "An unexpected error occurred."
       );
@@ -78,7 +81,8 @@ export function AuthScreen() {
             Real-time fraud defense & financial intelligence.
           </h1>
           <p className="mt-3 max-w-md text-xs leading-relaxed text-ink-3">
-            Every transaction is analyzed in real time with LightGBM ML models, TreeSHAP explainability, and RBI Account Aggregator streaming.
+            Bank-synced transactions are scored by a calibrated LightGBM model with TreeSHAP explanations, and
+            flagged ones are pushed to your dashboard live. Bank data arrives through the RBI Account Aggregator framework.
           </p>
 
           <div className="glass mt-8 inline-flex max-w-sm flex-col items-center gap-3 p-5">
@@ -94,21 +98,22 @@ export function AuthScreen() {
                 <p className="num text-xs font-semibold text-ink-2">{d.label}</p>
               </motion.div>
             </AnimatePresence>
+            <p className="text-[10px] uppercase tracking-wider text-ink-4">Illustrative examples</p>
           </div>
         </div>
 
         <ul className="flex flex-wrap gap-5 border-t border-border pt-4 text-[11px] text-ink-3">
           <li className="flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald" />
-            <span>RFC 6749 Token Rotation</span>
+            <span>Rotating refresh tokens with reuse detection</span>
           </li>
           <li className="flex items-center gap-1.5">
             <LockKeyhole className="h-3.5 w-3.5 text-emerald" />
-            <span>AES-256-GCM Encryption</span>
+            <span>AES-256-GCM encrypted bank consent</span>
           </li>
           <li className="flex items-center gap-1.5">
             <Zap className="h-3.5 w-3.5 text-brand" />
-            <span>Sandboxed SQL Sandbox</span>
+            <span>Read-only, allow-listed SQL agent</span>
           </li>
         </ul>
       </section>
@@ -239,7 +244,7 @@ export function AuthScreen() {
           </form>
 
           <p className="mt-5 text-center text-[10px] leading-relaxed text-ink-4">
-            Encrypted with rotating HttpOnly sessions. Single-device token families.
+            Sessions use rotating HttpOnly refresh cookies; reuse of an old token signs out every device in that session.
           </p>
         </motion.div>
       </section>
