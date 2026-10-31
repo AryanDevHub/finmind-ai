@@ -1,0 +1,70 @@
+{
+  "dataset": "IEEE-CIS Fraud Detection (train_transaction.csv)",
+  "rows": 590540,
+  "fraud_rate_overall": 0.03499,
+  "fraud_rate_test": 0.0348,
+  "split": "chronological 70/15/15 (train+early-stop / calibration / test)",
+  "threshold_rule": "maximise F1 on the calibration split, applied unseen to test",
+  "results": [
+    {
+      "model": "Logistic regression (static)",
+      "roc_auc": 0.7413,
+      "pr_auc": 0.1111,
+      "pr_auc_vs_prevalence": 3.2,
+      "brier_raw": 0.19378,
+      "brier_calibrated": 0.03216,
+      "ece_raw": 0.382,
+      "ece_calibrated": 0.0046,
+      "threshold": 0.1049,
+      "precision": 0.1306,
+      "recall": 0.2715,
+      "f1": 0.1764
+    },
+    {
+      "model": "LightGBM (static)",
+      "roc_auc": 0.7389,
+      "pr_auc": 0.1101,
+      "pr_auc_vs_prevalence": 3.2,
+      "brier_raw": 0.03319,
+      "brier_calibrated": 0.03205,
+      "ece_raw": 0.0315,
+      "ece_calibrated": 0.0036,
+      "threshold": 0.1202,
+      "precision": 0.1674,
+      "recall": 0.2799,
+      "f1": 0.2095,
+      "best_iteration": 1
+    },
+    {
+      "model": "LightGBM + velocity features",
+      "roc_auc": 0.7459,
+      "pr_auc": 0.1142,
+      "pr_auc_vs_prevalence": 3.3,
+      "brier_raw": 0.03314,
+      "brier_calibrated": 0.032,
+      "ece_raw": 0.0317,
+      "ece_calibrated": 0.0039,
+      "threshold": 0.109,
+      "precision": 0.1443,
+      "recall": 0.4116,
+      "f1": 0.2137,
+      "best_iteration": 1
+    },
+    {
+      "model": "LightGBM + velocity + Vesta C*/D* features",
+      "roc_auc": 0.8255,
+      "pr_auc": 0.2067,
+      "pr_auc_vs_prevalence": 5.9,
+      "brier_raw": 0.03196,
+      "brier_calibrated": 0.03112,
+      "ece_raw": 0.0344,
+      "ece_calibrated": 0.0111,
+      "threshold": 0.1972,
+      "precision": 0.3307,
+      "recall": 0.3912,
+      "f1": 0.3584,
+      "best_iteration": 1
+    }
+  ],
+  "runtime_seconds": 68.2
+}
