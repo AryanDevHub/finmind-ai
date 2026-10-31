@@ -417,3 +417,22 @@ async def test_forged_and_wrong_type_tokens_rejected(client, alice):
     wrong_type = jwt.encode({**base, "typ": "refresh"}, s.secret_key, algorithm=s.jwt_algorithm)
     r2 = await client.get("/transactions/me", headers={"Authorization": f"Bearer {wrong_type}"})
     assert r2.status_code == 401
+
+    # ─────────────────────────────────────────────────────────────────────────────
+# 17. Refresh Cookie Attributes Follow COOKIE_SECURE
+# ─────────────────────────────────────────────────────────────────────────────
+async def test_refresh_cookie_attributes_follow_cookie_secure(monkeypatch):
+    """Plain-HTTP dev gets SameSite=Lax; HTTPS deployments get Secure + SameSite=None (cross-site SPA + API)."""
+    from fastapi import Response
+
+    from backend import auth
+
+    settings = get_settings()
+    for secure, expected in ((False, "samesite=lax"), (True, "samesite=none")):
+        monkeypatch.setattr(settings, "cookie_secure", secure)
+        response = Response()
+        auth.set_refresh_cookie(response, "token-value")
+        header = response.headers["set-cookie"].lower()
+        assert "httponly" in header and "path=/auth" in header
+        assert expected in header
+        assert ("secure" in header) == secure

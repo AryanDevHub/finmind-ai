@@ -38,7 +38,7 @@ async def test_login_sets_hardened_refresh_cookie(client, alice):
     r = await client.post("/auth/login", data={"username": alice.username, "password": alice.password})
     assert r.status_code == 200 and r.json()["expires_in"] == 900
     cookie = r.headers["set-cookie"].lower()
-    assert "httponly" in cookie and "samesite=strict" in cookie and "path=/auth" in cookie
+    assert "httponly" in cookie and "samesite=lax" in cookie and "path=/auth" in cookie
 
 
 async def test_login_by_email_and_generic_failure(client, alice):
