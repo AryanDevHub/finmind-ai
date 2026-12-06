@@ -11,7 +11,7 @@ import { GlassCard } from "./ui/GlassCard";
 import { Skeleton } from "./ui/Skeleton";
 import { useToast } from "./ui/Toast";
 
-const Note = ({ children }: { children: ReactNode }) => <p className="rounded-xl border border-white/[0.07] bg-void/40 px-4 py-6 text-center text-sm text-ink-3">{children}</p>;
+const Note = ({ children }: { children: ReactNode }) => <p className="rounded-md border border-border bg-void px-4 py-6 text-center text-sm text-ink-3">{children}</p>;
 
 /** Anomalies and the 4-week outlook. Both are produced by background jobs: this screen only reads results. */
 export function InsightsView() {
@@ -40,15 +40,15 @@ export function InsightsView() {
           : (
             <>
               <p className="mb-3 text-xs text-ink-3">{a.method === "isolation_forest" ? "Isolation Forest" : "Robust z-score (MAD)"} · {a.expense_count} expenses{a.scored_at ? ` · scored ${formatWhen(a.scored_at)}` : ""}</p>
-              {a.anomalies.length === 0 ? <Note>Nothing unusual in your spending. 🎉</Note> : (
+              {a.anomalies.length === 0 ? <Note>Nothing unusual in your spending.</Note> : (
                 <ul className="space-y-2">
                   {a.anomalies.map((x) => {
                     const { icon: Icon, color } = CATEGORY_META[x.category];
                     return (
-                      <li key={x.id} className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-void/40 p-3">
-                        <span className="grid h-9 w-9 place-items-center rounded-lg" style={{ background: `${color}1f`, color }}><Icon className="h-4 w-4" /></span>
-                        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{x.description}</span><span className="block truncate text-xs text-ink-3">{x.reason} · {formatWhen(x.occurred_at)}</span></span>
-                        <span className="num text-sm font-semibold text-orange-400">{formatINR(x.amount)}</span>
+                      <li key={x.id} className="flex items-center gap-3 rounded-md border border-border bg-void p-3">
+                        <span className="grid h-9 w-9 place-items-center rounded-md border border-border bg-card" style={{ color }}><Icon className="h-4 w-4" /></span>
+                        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{x.description}</span><span className="block truncate text-xs text-ink-3">{x.reason} · <span className="num">{formatWhen(x.occurred_at)}</span></span></span>
+                        <span className="num text-sm font-semibold text-warn">{formatINR(x.amount)}</span>
                       </li>
                     );
                   })}
@@ -67,7 +67,7 @@ export function InsightsView() {
             <>
               <div className="mb-4 grid gap-3 sm:grid-cols-3">
                 {[["Expected next 4 weeks", formatINR(f.total_next_4_weeks)], ["History used", `${f.history_weeks} weeks`], ["Intervals", f.interval_method]].map(([k, v]) => (
-                  <div key={k} className="rounded-xl border border-white/[0.07] bg-void/40 px-4 py-3"><p className="label">{k}</p><p className="num mt-1 text-lg font-semibold capitalize">{v}</p></div>
+                  <div key={k} className="rounded-md border border-border bg-void px-4 py-3"><p className="label">{k}</p><p className="num mt-1 text-lg font-semibold capitalize">{v}</p></div>
                 ))}
               </div>
               <ForecastChart weeks={f.weekly} />

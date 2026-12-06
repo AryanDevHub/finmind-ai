@@ -1,0 +1,24 @@
+environment: azure
+storage:
+  backend: adls
+  # Set via environment variables: AZURE_STORAGE_ACCOUNT_NAME, AZURE_STORAGE_CONTAINER
+  container: finmind-data
+  use_managed_identity: true
+
+spark:
+  app_name: FinMindDataEngineeringAzure
+  master: local[*]
+  shuffle_partitions: 8
+  enable_delta: true
+  driver_memory: 4g
+
+ingestion:
+  # Default cloud demonstration uses synthetic data; never upload real PII
+  default_source: synthetic
+  batch_size: 100000
+  watermark_lookback_minutes: 5
+  pseudonym_salt_env: DE_PSEUDONYM_SALT
+
+warehouse:
+  backend: postgres
+  schema_name: dw

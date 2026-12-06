@@ -1,0 +1,118 @@
+{
+  "name": "FinMind_Transaction_ETL",
+  "type": "Microsoft.DataFactory/factories/pipelines",
+  "properties": {
+    "description": "End-to-end FinMind Medallion ETL: Config -> Extract/Bronze -> Silver -> Quality Gate -> Gold -> Watermark/Failure handling.",
+    "parameters": {
+      "sourceSystem": { "type": "String", "defaultValue": "synthetic" },
+      "numRecords": { "type": "Int", "defaultValue": 100000 },
+      "minQualityScore": { "type": "Float", "defaultValue": 95.0 },
+      "env": { "type": "String", "defaultValue": "azure" }
+    },
+    "variables": {
+      "batchId": { "type": "String" },
+      "ingestionDate": { "type": "String" }
+    },
+    "activities": [
+      {
+        "name": "Set_Batch_Metadata",
+        "type": "SetVariable",
+        "typeProperties": {
+          "variableName": "batchId",
+          "value": {
+            "value": "@concat('adf_', formatDateTime(utcnow(), 'yyyyMMddTHHmmssZ'), '_', substring(pipeline().RunId, 0, 8))",
+            "type": "Expression"
+          }
+        }
+      },
+      {
+        "name": "Set_Ingestion_Date",
+        "type": "SetVariable",
+        "dependsOn": [{ "activity": "Set_Batch_Metadata", "dependencyConditions": ["Succeeded"] }],
+        "typeProperties": {
+          "variableName": "ingestionDate",
+          "value": {
+            "value": "@formatDateTime(utcnow(), 'yyyy-MM-dd')",
+            "type": "Expression"
+          }
+        }
+      },
+      {
+        "name": "Bronze_Ingestion_Notebook",
+        "type": "DatabricksNotebook",
+        "dependsOn": [{ "activity": "Set_Ingestion_Date", "dependencyConditions": ["Succeeded"] }],
+        "policy": { "timeout": "0.01:00:00", "retry": 2, "retryIntervalInSeconds": 30 },
+        "linkedServiceName": { "referenceName": "LS_AzureDatabricks_FinMind", "type": "LinkedServiceReference" },
+        "typeProperties": {
+          "notebookPath": "/Repos/finmind-ai/data_engineering/databricks/notebooks/01_bronze_ingestion",
+          "baseParameters": {
+            "batch_id": { "value": "@variables('batchId')", "type": "Expression" },
+            "source_system": { "value": "@pipeline().parameters.sourceSystem", "type": "Expression" },
+            "num_records": { "value": "@string(pipeline().parameters.numRecords)", "type": "Expression" },
+            "env": { "value": "@pipeline().parameters.env", "type": "Expression" }
+          }
+        }
+      },
+      {
+        "name": "Silver_Transformation_Notebook",
+        "type": "DatabricksNotebook",
+        "dependsOn": [{ "activity": "Bronze_Ingestion_Notebook", "dependencyConditions": ["Succeeded"] }],
+        "policy": { "timeout": "0.01:30:00", "retry": 2, "retryIntervalInSeconds": 30 },
+        "linkedServiceName": { "referenceName": "LS_AzureDatabricks_FinMind", "type": "LinkedServiceReference" },
+        "typeProperties": {
+          "notebookPath": "/Repos/finmind-ai/data_engineering/databricks/notebooks/02_silver_transformation",
+          "baseParameters": {
+            "batch_id": { "value": "@variables('batchId')", "type": "Expression" },
+            "env": { "value": "@pipeline().parameters.env", "type": "Expression" }
+          }
+        }
+      },
+      {
+        "name": "Data_Quality_And_Watermark_Gate",
+        "type": "DatabricksNotebook",
+        "dependsOn": [{ "activity": "Silver_Transformation_Notebook", "dependencyConditions": ["Succeeded"] }],
+        "policy": { "timeout": "0.00:30:00", "retry": 1, "retryIntervalInSeconds": 15 },
+        "linkedServiceName": { "referenceName": "LS_AzureDatabricks_FinMind", "type": "LinkedServiceReference" },
+        "typeProperties": {
+          "notebookPath": "/Repos/finmind-ai/data_engineering/databricks/notebooks/04_data_quality",
+          "baseParameters": {
+            "batch_id": { "value": "@variables('batchId')", "type": "Expression" },
+            "env": { "value": "@pipeline().parameters.env", "type": "Expression" },
+            "min_quality_score": { "value": "@string(pipeline().parameters.minQualityScore)", "type": "Expression" }
+          }
+        }
+      },
+      {
+        "name": "Gold_Analytics_Notebook",
+        "type": "DatabricksNotebook",
+        "dependsOn": [{ "activity": "Data_Quality_And_Watermark_Gate", "dependencyConditions": ["Succeeded"] }],
+        "policy": { "timeout": "0.01:00:00", "retry": 2, "retryIntervalInSeconds": 30 },
+        "linkedServiceName": { "referenceName": "LS_AzureDatabricks_FinMind", "type": "LinkedServiceReference" },
+        "typeProperties": {
+          "notebookPath": "/Repos/finmind-ai/data_engineering/databricks/notebooks/03_gold_analytics",
+          "baseParameters": {
+            "env": { "value": "@pipeline().parameters.env", "type": "Expression" }
+          }
+        }
+      },
+      {
+        "name": "Fail_Pipeline_On_Error",
+        "type": "Fail",
+        "dependsOn": [
+          { "activity": "Bronze_Ingestion_Notebook", "dependencyConditions": ["Failed"] },
+          { "activity": "Silver_Transformation_Notebook", "dependencyConditions": ["Failed"] },
+          { "activity": "Data_Quality_And_Watermark_Gate", "dependencyConditions": ["Failed"] },
+          { "activity": "Gold_Analytics_Notebook", "dependencyConditions": ["Failed"] }
+        ],
+        "typeProperties": {
+          "message": {
+            "value": "@concat('FinMind_Transaction_ETL failed for batch ', variables('batchId'))",
+            "type": "Expression"
+          },
+          "errorCode": "FINMIND_ETL_FAILED"
+        }
+      }
+    ],
+    "annotations": ["finmind", "medallion", "etl"]
+  }
+}

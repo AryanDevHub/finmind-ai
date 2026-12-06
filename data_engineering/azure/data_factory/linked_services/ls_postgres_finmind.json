@@ -1,0 +1,35 @@
+{
+  "name": "LS_Postgres_FinMind_RO",
+  "type": "Microsoft.DataFactory/factories/linkedservices",
+  "properties": {
+    "description": "Read-only connection to FinMind PostgreSQL via Self-Hosted Integration Runtime and Key Vault secret.",
+    "annotations": ["finmind", "read-only"],
+    "type": "PostgreSqlV2",
+    "connectVia": {
+      "referenceName": "SHIR-FinMind-VNet",
+      "type": "IntegrationRuntimeReference"
+    },
+    "typeProperties": {
+      "server": "@{linkedService().postgresHost}",
+      "port": 5432,
+      "database": "finmind",
+      "authenticationType": "Basic",
+      "username": "finmind_etl_ro",
+      "sslMode": 2,
+      "password": {
+        "type": "AzureKeyVaultSecret",
+        "store": {
+          "referenceName": "LS_AzureKeyVault",
+          "type": "LinkedServiceReference"
+        },
+        "secretName": "finmind-postgres-ro-password"
+      }
+    },
+    "parameters": {
+      "postgresHost": {
+        "type": "String",
+        "defaultValue": "finmind-postgres.private.postgres.database.azure.com"
+      }
+    }
+  }
+}

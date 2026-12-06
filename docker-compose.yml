@@ -131,6 +131,21 @@ services:
       backend:
         condition: service_healthy
 
+  data_engineering:                  # optional standalone Medallion ETL: docker compose --profile data-engineering run --rm data_engineering
+    profiles: ["data-engineering"]
+    build:
+      context: .
+      dockerfile: Dockerfile.data-engineering
+    image: finmind-data-engineering
+    restart: "no"
+    networks: [finmind]
+    environment:
+      DE_ENV: ${DE_ENV:-local}
+      DE_STORAGE_BACKEND: ${DE_STORAGE_BACKEND:-local}
+      DE_PSEUDONYM_SALT: ${DE_PSEUDONYM_SALT:-dev-only-insecure-salt-change-me}
+    volumes:
+      - delake:/app/data_engineering/local_lake
+
 networks:
   finmind:
     ipam:
@@ -140,3 +155,4 @@ networks:
 volumes:
   pgdata:
   redisdata:
+  delake:

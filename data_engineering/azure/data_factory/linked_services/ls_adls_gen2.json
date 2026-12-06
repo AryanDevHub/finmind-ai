@@ -1,0 +1,18 @@
+{
+  "name": "LS_ADLS_Gen2_FinMind",
+  "type": "Microsoft.DataFactory/factories/linkedservices",
+  "properties": {
+    "description": "ADLS Gen2 Medallion Data Lake using System-Assigned Managed Identity (no hardcoded keys).",
+    "annotations": ["finmind", "adls-gen2"],
+    "type": "AzureBlobFS",
+    "typeProperties": {
+      "url": "@{linkedService().dfsEndpoint}"
+    },
+    "parameters": {
+      "dfsEndpoint": {
+        "type": "String",
+        "defaultValue": "https://<YOUR_STORAGE_ACCOUNT>.dfs.core.windows.net"
+      }
+    }
+  }
+}

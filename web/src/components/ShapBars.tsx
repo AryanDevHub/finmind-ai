@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { motion } from "framer-motion";
 
+import { spring } from "@/lib/motion";
 import type { SHAPValue } from "@/types";
 
 /**
@@ -23,13 +24,15 @@ export function ShapBars({ factors, compact = false }: { factors: readonly SHAPV
                 {f.label}
                 {!f.feature.startsWith("cat_") && <span className="num ml-1.5 text-ink-4">{Number.isInteger(f.value) ? f.value : f.value.toFixed(2)}</span>}
               </span>
-              <div className="relative h-2.5" aria-hidden>
-                <div className="absolute inset-0 rounded-full bg-white/[0.04]" />
-                <div className="absolute inset-y-0 left-1/2 w-px bg-white/20" />
+              <div className="relative h-2" aria-hidden>
+                <div className="absolute inset-0 rounded-full bg-surface" />
+                <div className="absolute inset-y-0 left-1/2 w-px bg-border-strong" />
                 <motion.div
-                  className={clsx("absolute inset-y-0 rounded-full", up ? "left-1/2 origin-left bg-gradient-to-r from-danger/70 to-danger" : "right-1/2 origin-right bg-gradient-to-l from-gain/70 to-gain")}
-                  style={{ width: `${pct / 2}%`, boxShadow: `0 0 12px ${up ? "#F43F5E66" : "#34D39966"}` }}
-                  initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: 0.15 + i * 0.12, type: "spring", stiffness: 120, damping: 18 }}
+                  className={clsx("absolute inset-y-0 rounded-full", up ? "left-1/2 origin-left bg-danger" : "right-1/2 origin-right bg-gain")}
+                  style={{ width: `${pct / 2}%` }}
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ ...spring, delay: 0.06 + i * 0.05 }}
                 />
               </div>
               <span className={clsx("num text-right text-xs font-semibold", up ? "text-danger" : "text-gain", compact && "hidden")}>

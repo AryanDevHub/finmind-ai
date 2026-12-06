@@ -13,3 +13,5 @@ database/
 data/
 dump.rdb
 .DS_Store
+
+data_engineering/local_lake/

@@ -103,8 +103,8 @@ describe("budget pacing", () => {
 describe("risk", () => {
   it("interpolates colours", () => {
     expect(lerpColor("#000000", "#ffffff", 0.5)).toBe("#808080");
-    expect(gaugeColor(0)).toBe("#34d399");
-    expect(gaugeColor(100)).toBe("#f43f5e");
+    expect(gaugeColor(0)).toBe("#10b981");
+    expect(gaugeColor(100)).toBe("#ef4444");
   });
   it("derives the threat level from RECENT flagged activity only", () => {
     const old = tx({ is_flagged: true, risk_level: "CRITICAL", occurred_at: at(2026, 9, 1) });

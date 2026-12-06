@@ -1,16 +1,16 @@
 import type { FraudMetrics, RiskLevel, ThreatLevel, Transaction } from "@/types";
 
 export const RISK_STYLE: Record<RiskLevel, { hex: string; text: string; bg: string; ring: string; label: string }> = {
-  LOW: { hex: "#34D399", text: "text-gain", bg: "bg-gain/10", ring: "border-gain/25", label: "Low" },
-  MEDIUM: { hex: "#FBBF24", text: "text-warn", bg: "bg-warn/10", ring: "border-warn/25", label: "Medium" },
-  HIGH: { hex: "#FB923C", text: "text-orange-400", bg: "bg-orange-400/10", ring: "border-orange-400/25", label: "High" },
-  CRITICAL: { hex: "#F43F5E", text: "text-danger", bg: "bg-danger/10", ring: "border-danger/30", label: "Critical" },
+  LOW: { hex: "#10B981", text: "text-gain", bg: "bg-gain/10", ring: "border-gain/25", label: "Low" },
+  MEDIUM: { hex: "#F59E0B", text: "text-warn", bg: "bg-warn/10", ring: "border-warn/25", label: "Medium" },
+  HIGH: { hex: "#F59E0B", text: "text-warn", bg: "bg-warn/10", ring: "border-warn/25", label: "High" },
+  CRITICAL: { hex: "#EF4444", text: "text-danger", bg: "bg-danger/10", ring: "border-danger/30", label: "Critical" },
 };
 
 export const THREAT_STYLE: Record<ThreatLevel, { hex: string; label: string; text: string; description: string }> = {
-  clear: { hex: "#34D399", label: "Clear", text: "text-gain", description: "No flagged activity in the last 7 days" },
-  moderate: { hex: "#FBBF24", label: "Moderate", text: "text-warn", description: "Flagged activity in the last 7 days" },
-  high: { hex: "#F43F5E", label: "High threat", text: "text-danger", description: "Critical-risk activity in the last 7 days" },
+  clear: { hex: "#10B981", label: "Clear", text: "text-gain", description: "No flagged activity in the last 7 days" },
+  moderate: { hex: "#F59E0B", label: "Moderate", text: "text-warn", description: "Flagged activity in the last 7 days" },
+  high: { hex: "#EF4444", label: "High threat", text: "text-danger", description: "Critical-risk activity in the last 7 days" },
 };
 
 // ───────────────────────────── colour maths ─────────────────────────────
@@ -28,7 +28,7 @@ export function lerpColor(a: string, b: string, t: number): string {
 /** Emerald → amber → crimson as a 0..100 risk value rises. */
 export function gaugeColor(value: number): string {
   const v = Math.max(0, Math.min(100, value));
-  return v < 40 ? lerpColor("#34D399", "#FBBF24", v / 40) : lerpColor("#FBBF24", "#F43F5E", (v - 40) / 60);
+  return v < 40 ? lerpColor("#10B981", "#F59E0B", v / 40) : lerpColor("#F59E0B", "#EF4444", (v - 40) / 60);
 }
 
 // ───────────────────────────── fraud aggregates ─────────────────────────────

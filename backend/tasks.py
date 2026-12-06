@@ -383,3 +383,108 @@ async def _purge_tokens() -> int:
 @celery_app.task(name="finmind.purge_refresh_tokens")
 def purge_refresh_tokens() -> int:
     return asyncio.run(_purge_tokens())
+
+
+# ───────────────────────────── Data Engineering ETL ──────────────────────
+async def _update_de_run_status(
+    pipeline_run_id: str,
+    *,
+    status: str,
+    end_time: datetime | None = None,
+    records_extracted: int = 0,
+    records_processed: int = 0,
+    records_rejected: int = 0,
+    records_written: int = 0,
+    execution_duration: float = 0.0,
+    quality_score: float | None = None,
+    error_message: str | None = None,
+) -> None:
+    async with _session() as s:
+        await s.execute(
+            text("""
+                UPDATE analytics_meta.pipeline_runs
+                SET execution_status = :status,
+                    end_time = :end_time,
+                    records_extracted = :extracted,
+                    records_processed = :processed,
+                    records_rejected = :rejected,
+                    records_written = :written,
+                    execution_duration = :duration,
+                    quality_score = :qscore,
+                    error_message = :err
+                WHERE pipeline_run_id = :run_id
+            """),
+            {
+                "status": status,
+                "end_time": end_time,
+                "extracted": records_extracted,
+                "processed": records_processed,
+                "rejected": records_rejected,
+                "written": records_written,
+                "duration": execution_duration,
+                "qscore": quality_score,
+                "err": error_message,
+                "run_id": pipeline_run_id,
+            },
+        )
+
+
+@celery_app.task(name="finmind.run_de_pipeline", **_RETRY)
+def run_de_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
+    """Execute the Data Engineering Medallion pipeline lazily inside Celery (never on FastAPI startup)."""
+    from data_engineering.config.settings import get_de_config
+    from data_engineering.orchestration.pipeline import FinMindETLPipeline
+
+    run_id = str(payload["pipeline_run_id"])
+    batch_id = str(payload["batch_id"])
+    mode = payload.get("mode", "run")
+
+    asyncio.run(_update_de_run_status(run_id, status="RUNNING"))
+    try:
+        cfg = get_de_config("local")
+        pipeline = FinMindETLPipeline(config=cfg)
+        if mode == "retry":
+            res = pipeline.rerun_bronze_batch(batch_id)
+        elif mode == "backfill":
+            start_dt = datetime.fromisoformat(payload["start_date"]).replace(tzinfo=timezone.utc)
+            end_dt = datetime.fromisoformat(payload["end_date"]).replace(tzinfo=timezone.utc)
+            res = pipeline.run(
+                source=payload.get("source", "synthetic"),
+                num_records=int(payload.get("num_records", 25_000)),
+                backfill_start=start_dt,
+                backfill_end=end_dt,
+                batch_id=batch_id,
+                advance_watermark=False,
+            )
+        else:
+            res = pipeline.run(
+                source=payload.get("source", "synthetic"),
+                num_records=int(payload.get("num_records", 10_000)),
+                batch_id=batch_id,
+            )
+
+        asyncio.run(
+            _update_de_run_status(
+                run_id,
+                status="COMPLETED",
+                end_time=res.run_record.end_time,
+                records_extracted=res.run_record.records_extracted,
+                records_processed=res.run_record.records_processed,
+                records_rejected=res.run_record.records_rejected,
+                records_written=res.run_record.records_written,
+                execution_duration=res.run_record.execution_duration,
+                quality_score=res.quality_report.quality_score,
+            )
+        )
+        return {"pipeline_run_id": run_id, "batch_id": batch_id, "status": "COMPLETED"}
+    except Exception as exc:
+        log.exception("DE pipeline failed for run_id=%s batch_id=%s", run_id, batch_id)
+        asyncio.run(
+            _update_de_run_status(
+                run_id,
+                status="FAILED",
+                end_time=datetime.now(timezone.utc),
+                error_message=str(exc)[:1000],
+            )
+        )
+        raise

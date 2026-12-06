@@ -1,9 +1,10 @@
 import clsx from "clsx";
-import { AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { Inbox, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import type { Transaction } from "@/types";
+import { spring, staggerRowContainer } from "@/lib/motion";
+import type { Category, Transaction } from "@/types";
 import { TransactionRow } from "./TransactionRow";
 import { Skeleton } from "./ui/Skeleton";
 
@@ -20,43 +21,87 @@ interface Props {
   transactions: readonly Transaction[];
   loading?: boolean;
   onDelete: (id: string) => void;
+  onInspect?: (tx: Transaction) => void;
   /** Dashboard preview mode: no filters, no search, fixed row count. */
   preview?: number;
+  categoryFilter?: Category | null;
+  merchantFilter?: string | null;
+  onClearExternalFilters?: () => void;
 }
 
-/** Filterable, searchable financial transaction ledger. */
-export function TransactionLedger({ transactions, loading, onDelete, preview }: Props) {
+/** Filterable, searchable financial transaction ledger with 25ms staggered rows. */
+export function TransactionLedger({
+  transactions,
+  loading,
+  onDelete,
+  onInspect,
+  preview,
+  categoryFilter = null,
+  merchantFilter = null,
+  onClearExternalFilters,
+}: Props) {
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [visible, setVisible] = useState(PAGE);
 
+  const preFiltered = useMemo(() => {
+    return transactions.filter((t) => {
+      if (categoryFilter && t.category !== categoryFilter) return false;
+      if (merchantFilter && (t.merchant ?? "").trim().toLowerCase() !== merchantFilter.trim().toLowerCase()) return false;
+      return true;
+    });
+  }, [transactions, categoryFilter, merchantFilter]);
+
   const counts = useMemo(
     () => ({
-      all: transactions.length,
-      flagged: transactions.filter((t) => t.is_flagged).length,
-      expense: transactions.filter((t) => t.transaction_type === "expense").length,
-      income: transactions.filter((t) => t.transaction_type === "income").length,
+      all: preFiltered.length,
+      flagged: preFiltered.filter((t) => t.is_flagged).length,
+      expense: preFiltered.filter((t) => t.transaction_type === "expense").length,
+      income: preFiltered.filter((t) => t.transaction_type === "income").length,
     }),
-    [transactions]
+    [preFiltered]
   );
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return transactions.filter((t) => {
+    return preFiltered.filter((t) => {
       if (filter === "flagged" && !t.is_flagged) return false;
       if ((filter === "expense" || filter === "income") && t.transaction_type !== filter) return false;
       return !needle || `${t.description} ${t.merchant ?? ""} ${t.category}`.toLowerCase().includes(needle);
     });
-  }, [transactions, filter, q]);
+  }, [preFiltered, filter, q]);
 
   const shown = preview ? rows.slice(0, preview) : rows.slice(0, visible);
+  const hasExternalFilter = Boolean(categoryFilter || merchantFilter);
 
   return (
     <div>
+      {hasExternalFilter && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald/25 bg-emerald/5 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-ink-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald">Active Drill-Down:</span>
+            {categoryFilter && (
+              <span className="rounded border border-border bg-void px-2 py-0.5 text-ink-1">Category: {categoryFilter}</span>
+            )}
+            {merchantFilter && (
+              <span className="rounded border border-border bg-void px-2 py-0.5 text-ink-1">Merchant: {merchantFilter}</span>
+            )}
+          </div>
+          {onClearExternalFilters && (
+            <button
+              type="button"
+              onClick={onClearExternalFilters}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-2 hover:text-ink-1"
+            >
+              <X className="h-3 w-3" /> Clear filters
+            </button>
+          )}
+        </div>
+      )}
       {!preview && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          {/* Segmented Filter Pills */}
-          <div role="tablist" aria-label="Filter transactions" className="flex gap-1 rounded-lg border border-border bg-[#0C121D] p-1">
+          {/* Segmented Filter Pills with shared layoutId */}
+          <div role="tablist" aria-label="Filter transactions" className="flex gap-1 rounded-md border border-border bg-card p-1">
             {FILTERS.map((f) => {
               const active = filter === f.id;
               return (
@@ -69,17 +114,22 @@ export function TransactionLedger({ transactions, loading, onDelete, preview }: 
                     setVisible(PAGE);
                   }}
                   className={clsx(
-                    "flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition-all duration-150",
-                    active
-                      ? "border border-border-strong bg-surface text-ink-1 shadow-sm"
-                      : "text-ink-3 hover:text-ink-1"
+                    "relative flex items-center gap-1.5 rounded px-3 py-1 text-xs font-medium transition-colors duration-150",
+                    active ? "text-ink-1" : "text-ink-3 hover:text-ink-1"
                   )}
                 >
-                  <span>{f.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="tx-filter-indicator"
+                      transition={spring}
+                      className="absolute inset-0 rounded border border-border-strong bg-surface"
+                    />
+                  )}
+                  <span className="relative z-10">{f.label}</span>
                   <span
                     className={clsx(
-                      "num rounded px-1 py-0.2 text-[10px]",
-                      active ? "bg-border text-ink-1" : "text-ink-4"
+                      "num relative z-10 rounded px-1 py-0.2 text-[10px]",
+                      active ? "bg-void text-ink-1" : "text-ink-4"
                     )}
                   >
                     {counts[f.id]}
@@ -105,6 +155,7 @@ export function TransactionLedger({ transactions, loading, onDelete, preview }: 
             {q && (
               <button
                 onClick={() => setQ("")}
+                aria-label="Clear search"
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-4 hover:text-ink-2"
               >
                 <X className="h-3.5 w-3.5" />
@@ -115,27 +166,33 @@ export function TransactionLedger({ transactions, loading, onDelete, preview }: 
       )}
 
       {loading ? (
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           {Array.from({ length: preview ?? 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-[60px] rounded-xl" />
+            <Skeleton key={i} className="h-[54px] rounded-md" />
           ))}
         </div>
       ) : shown.length === 0 ? (
-        <div className="glass grid place-items-center gap-2 py-12 text-center">
-          <Inbox className="h-7 w-7 text-ink-4" />
-          <p className="text-xs font-semibold text-ink-2">{transactions.length ? "No transactions match your filter" : "No transactions recorded"}</p>
+        <div className="glass-static grid place-items-center gap-2 py-12 text-center">
+          <Inbox className="h-6 w-6 text-ink-4" />
+          <p className="text-xs font-semibold text-ink-2">
+            {transactions.length ? "No transactions match your filter" : "No transactions recorded"}
+          </p>
           <p className="text-[11px] text-ink-4">
             {transactions.length ? "Try clearing search keywords or switching filters." : "Connect a bank account or add an entry above."}
           </p>
         </div>
       ) : (
-        <ul className="space-y-1">
-          <AnimatePresence initial={false}>
-            {shown.map((t) => (
-              <TransactionRow key={t.id} tx={t} onDelete={onDelete} />
-            ))}
-          </AnimatePresence>
-        </ul>
+        <motion.ul
+          key={`${filter}-${preview ?? visible}`}
+          variants={staggerRowContainer}
+          initial="hidden"
+          animate="show"
+          className="overflow-hidden rounded-lg border border-border bg-card"
+        >
+          {shown.map((t) => (
+            <TransactionRow key={t.id} tx={t} onDelete={onDelete} onInspect={onInspect} />
+          ))}
+        </motion.ul>
       )}
 
       {!preview && rows.length > visible && (

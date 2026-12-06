@@ -1,0 +1,16 @@
+{
+  "name": "DS_Postgres_Transactions_RO",
+  "type": "Microsoft.DataFactory/factories/datasets",
+  "properties": {
+    "linkedServiceName": {
+      "referenceName": "LS_Postgres_FinMind_RO",
+      "type": "LinkedServiceReference"
+    },
+    "annotations": ["finmind", "source"],
+    "type": "PostgreSqlV2Table",
+    "typeProperties": {
+      "schema": "public",
+      "table": "transactions"
+    }
+  }
+}

@@ -139,8 +139,8 @@ export function AddTransactionPanel({ open, onClose }: { open: boolean; onClose:
                           const on = category === c;
                           return (
                             <button key={c} type="button" role="radio" aria-checked={on} onClick={() => setCategory(c)} title={c}
-                              className={clsx("flex flex-col items-center gap-1 rounded-xl border px-1 py-2 text-[10px] font-medium transition-all", on ? "border-transparent text-ink-1" : "border-white/[0.07] text-ink-3 hover:border-white/20")}
-                              style={on ? { background: `${color}22`, boxShadow: `0 0 0 1px ${color}88, 0 0 18px -6px ${color}` } : undefined}>
+                              className={clsx("flex flex-col items-center gap-1 rounded-md border px-1 py-2 text-[10px] font-medium transition-colors", on ? "border-border-strong bg-surface text-ink-1" : "border-border bg-void text-ink-3 hover:border-border-strong")}
+                            >
                               <Icon className="h-4 w-4" style={{ color: on ? color : undefined }} /><span className="truncate">{c}</span>
                             </button>
                           );

@@ -1,0 +1,22 @@
+environment: local
+storage:
+  backend: local
+  local_base_path: data_engineering/local_lake
+  container: finmind-data
+
+spark:
+  app_name: FinMindDataEngineeringLocal
+  master: local[*]
+  shuffle_partitions: 4
+  enable_delta: false
+  driver_memory: 2g
+
+ingestion:
+  default_source: synthetic
+  batch_size: 50000
+  watermark_lookback_minutes: 5
+  pseudonym_salt_env: DE_PSEUDONYM_SALT
+
+warehouse:
+  backend: sqlite
+  sqlite_path: data_engineering/local_lake/warehouse/finmind_dw.db

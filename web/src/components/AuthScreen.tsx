@@ -65,9 +65,9 @@ export function AuthScreen() {
   const d = DEMO[demo]!;
 
   return (
-    <div className="relative grid min-h-screen lg:grid-cols-[1.1fr_1fr] bg-[#080C14]">
+    <div className="relative grid min-h-screen bg-void lg:grid-cols-[1.1fr_1fr]">
       {/* Left Column: Institutional Value & Live Model Demo */}
-      <section className="relative hidden flex-col justify-between border-r border-border p-12 lg:flex bg-[#0A0E18]">
+      <section className="relative hidden flex-col justify-between border-r border-border bg-card p-12 lg:flex">
         <div>
           <Logo />
           <div className="mt-2 inline-flex items-center gap-1.5 rounded border border-emerald/20 bg-emerald/5 px-2 py-0.5 text-[11px] font-semibold text-emerald">
@@ -130,8 +130,8 @@ export function AuthScreen() {
             <Logo />
           </div>
 
-          {/* Segmented Mode Selector */}
-          <div role="tablist" className="mb-6 grid grid-cols-2 rounded-lg border border-border bg-[#0C121D] p-1">
+          {/* Segmented Mode Selector with layoutId */}
+          <div role="tablist" className="mb-6 grid grid-cols-2 rounded-md border border-border bg-void p-1">
             {(["login", "register"] as const).map((m) => {
               const active = mode === m;
               return (
@@ -144,13 +144,18 @@ export function AuthScreen() {
                     setError(null);
                   }}
                   className={clsx(
-                    "rounded-md py-1.5 text-xs font-semibold transition-all duration-150",
-                    active
-                      ? "border border-border-strong bg-surface text-ink-1 shadow-sm"
-                      : "text-ink-3 hover:text-ink-1"
+                    "relative rounded py-1.5 text-xs font-medium transition-colors duration-150",
+                    active ? "text-ink-1" : "text-ink-3 hover:text-ink-1"
                   )}
                 >
-                  {m === "login" ? "Sign In" : "Create Account"}
+                  {active && (
+                    <motion.span
+                      layoutId="auth-mode-indicator"
+                      transition={spring}
+                      className="absolute inset-0 rounded border border-border-strong bg-surface"
+                    />
+                  )}
+                  <span className="relative z-10">{m === "login" ? "Sign In" : "Create Account"}</span>
                 </button>
               );
             })}

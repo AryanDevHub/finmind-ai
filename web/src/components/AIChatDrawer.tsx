@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { useTypewriter } from "@/hooks/useTypewriter";
 import { api, ApiError } from "@/lib/api";
 import { spring } from "@/lib/motion";
-import type { ChatMessage, ChatResponse } from "@/types";
+import type { ChatMessage, ChatResponse, ToolStep } from "@/types";
 import { ToolCallCard } from "./ToolCallCard";
 
 const SUGGESTIONS = [
@@ -51,7 +51,15 @@ function Thinking() {
   );
 }
 
-function AssistantMessage({ msg, onAnimated }: { msg: ChatMessage; onAnimated: (id: string) => void }) {
+function AssistantMessage({
+  msg,
+  onAnimated,
+  onInspectSql,
+}: {
+  msg: ChatMessage;
+  onAnimated: (id: string) => void;
+  onInspectSql?: (step: ToolStep) => void;
+}) {
   const steps = msg.steps ?? [];
   const reduce = useReducedMotion();
   const [revealed, setRevealed] = useState(msg.animate && !reduce ? 0 : steps.length);
@@ -70,12 +78,12 @@ function AssistantMessage({ msg, onAnimated }: { msg: ChatMessage; onAnimated: (
 
   return (
     <div className="flex gap-2.5">
-      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-brand">
+      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-emerald">
         <Sparkles className="h-3 w-3" />
       </span>
       <div className="min-w-0 flex-1 space-y-2">
         {steps.slice(0, Math.min(revealed + 1, steps.length)).map((s, i) => (
-          <ToolCallCard key={i} step={s} running={i === revealed} />
+          <ToolCallCard key={i} step={s} running={i === revealed} onInspect={onInspectSql} />
         ))}
         {ready && (
           <div
@@ -100,10 +108,11 @@ interface Props {
   docked: boolean;
   onClose: () => void;
   onToggleDock: () => void;
+  onInspectSql?: (step: ToolStep) => void;
 }
 
 /** Slide-out AI Financial Copilot drawer. */
-export function AIChatDrawer({ open, docked, onClose, onToggleDock }: Props) {
+export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -213,11 +222,11 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock }: Props) {
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={spring}
-            className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-[#0B0F17] shadow-modal sm:w-[420px]"
+            className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-card shadow-modal sm:w-[420px]"
           >
             {/* Header */}
             <header className="flex h-14 items-center gap-3 border-b border-border px-4">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface text-brand">
+              <span className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-emerald">
                 <Sparkles className="h-3.5 w-3.5" />
               </span>
               <div className="min-w-0 flex-1">
@@ -280,7 +289,7 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock }: Props) {
                       animate={{ opacity: 1, y: 0 }}
                       className="flex justify-end"
                     >
-                      <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-tr-sm border border-border-strong bg-[#141C2B] px-3 py-2 text-xs text-ink-1">
+                      <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg rounded-tr-sm border border-border-strong bg-surface px-3 py-2 text-xs text-ink-1">
                         {m.content}
                       </p>
                     </motion.div>
@@ -292,7 +301,7 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock }: Props) {
                       <Thinking />
                     </div>
                   ) : (
-                    <AssistantMessage key={m.id} msg={m} onAnimated={markAnimated} />
+                    <AssistantMessage key={m.id} msg={m} onAnimated={markAnimated} onInspectSql={onInspectSql} />
                   )
                 )}
               </div>
@@ -314,7 +323,7 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock }: Props) {
                 </div>
               )}
 
-              <div className="flex items-end gap-2 rounded-lg border border-border bg-[#0C121D] p-1.5 focus-within:border-brand/70">
+              <div className="flex items-end gap-2 rounded-md border border-border bg-void p-1.5 focus-within:border-border-strong">
                 <textarea
                   ref={area}
                   value={input}

@@ -38,7 +38,7 @@ function BudgetCard({ b, onEdit }: { b: Budget; onEdit: (b: Budget) => void }) {
       <button type="button" onClick={() => onEdit(b)} className="absolute inset-0 z-10 rounded-2xl" aria-label={`Edit ${b.category} budget`} />
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl" style={{ background: `${catColor}1f`, color: catColor, boxShadow: `0 0 20px -6px ${catColor}aa` }}><Icon className="h-[18px] w-[18px]" /></span>
+          <span className="grid h-9 w-9 place-items-center rounded-md border border-border bg-void" style={{ color: catColor }}><Icon className="h-4 w-4" /></span>
           <div>
             <p className="text-sm font-semibold">{b.category}</p>
             <p className="num text-xs text-ink-3">{formatINR(b.spent_amount)} of {formatINR(b.limit_amount)}</p>
@@ -48,12 +48,12 @@ function BudgetCard({ b, onEdit }: { b: Budget; onEdit: (b: Budget) => void }) {
       </div>
 
       <div className="mt-5" role="img" aria-label={`${Math.round(b.percent_used)}% of budget spent, ${Math.round(elapsed * 100)}% of the month elapsed`}>
-        <div className="relative h-3 overflow-hidden rounded-full bg-white/[0.06]">
-          <motion.div className="h-full rounded-full" style={{ background: `linear-gradient(90deg, ${color}aa, ${color})`, boxShadow: `0 0 14px ${color}88` }}
-            initial={{ width: 0 }} animate={{ width: `${Math.min(100, b.percent_used)}%` }} transition={{ type: "spring", stiffness: 70, damping: 18, delay: 0.2 }} />
+        <div className="relative h-2.5 overflow-hidden rounded-full bg-surface">
+          <motion.div className="h-full rounded-full" style={{ backgroundColor: color }}
+            initial={{ width: 0 }} animate={{ width: `${Math.min(100, b.percent_used)}%` }} transition={{ type: "spring", stiffness: 420, damping: 34, delay: 0.1 }} />
         </div>
-        <div className="relative mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.04]">
-          <motion.div className="h-full rounded-full bg-signal/40" initial={{ width: 0 }} animate={{ width: `${elapsed * 100}%` }} transition={{ type: "spring", stiffness: 60, damping: 20, delay: 0.35 }} />
+        <div className="relative mt-2 h-1.5 overflow-hidden rounded-full bg-surface">
+          <motion.div className="h-full rounded-full bg-ink-4/50" initial={{ width: 0 }} animate={{ width: `${elapsed * 100}%` }} transition={{ type: "spring", stiffness: 420, damping: 34, delay: 0.15 }} />
         </div>
         <div className="num mt-1.5 flex justify-between text-[11px] text-ink-3">
           <span style={{ color }}>{b.percent_used.toFixed(0)}% spent</span>

@@ -15,16 +15,13 @@
   }
 
   body {
-    @apply bg-void font-sans text-ink-1 antialiased selection:bg-brand/25 selection:text-white;
-    background-color: #080C14;
-    background-image: 
-      radial-gradient(1000px 500px at 50% -50px, rgba(56, 189, 248, 0.03), transparent 70%);
-    background-attachment: fixed;
+    @apply bg-void font-sans text-ink-1 antialiased selection:bg-emerald/20 selection:text-white;
+    background-color: #09090B;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   *:focus-visible {
-    @apply outline-none ring-2 ring-brand/60 ring-offset-2 ring-offset-void;
+    @apply outline-none ring-1 ring-emerald/70 ring-offset-2 ring-offset-void;
   }
 
   /* Micro Custom Scrollbar */
@@ -36,7 +33,7 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply rounded-full bg-border hover:bg-ink-4 transition-colors;
+    @apply rounded-full bg-border hover:bg-ink-4 transition-colors duration-150;
   }
 
   input[type="number"]::-webkit-inner-spin-button,
@@ -46,22 +43,22 @@
   }
 }
 
-/* ───────────────────────── Precision Fintech Components ───────────────────────── */
+/* ───────────────────────── Precision Swiss Fintech Components ───────────────────────── */
 @layer components {
-  /* Precision Surface Card — Crisp 1px hairline border + subtle 1px top highlight */
+  /* Precision Surface Card — Crisp 1px hairline border (#1F1F23) */
   .glass, .glass-static {
-    @apply relative rounded-xl border border-border bg-card text-ink-1 shadow-card transition-all duration-200;
+    @apply relative rounded-lg border border-border bg-card text-ink-1 transition-colors duration-150;
   }
   .glass:hover {
-    @apply border-border-strong shadow-cardHover;
+    @apply border-border-strong bg-surface/60;
   }
 
   /* Elevated surface: modals, floating drawers, tooltips */
   .glass-elevated {
-    @apply rounded-xl border border-border-strong bg-elevated shadow-modal backdrop-blur-md;
+    @apply rounded-lg border border-border-strong bg-elevated shadow-modal;
   }
 
-  /* Tabular Numerals — Fixed-width digits for financial data, prevents layout jitter */
+  /* Tabular Numerals — Fixed-width digits for currency, risk scores, latency & SQL */
   .num {
     @apply font-mono tabular-nums;
     font-variant-numeric: tabular-nums slashed-zero;
@@ -74,19 +71,19 @@
 
   /* Buttons */
   .btn {
-    @apply inline-flex select-none items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold tracking-wide transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40 active:scale-[0.98];
+    @apply inline-flex select-none items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-medium tracking-wide transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40 active:scale-[0.98];
   }
-  
+
   .btn-primary {
-    @apply btn bg-emerald hover:bg-emerald-hover text-white shadow-sm;
+    @apply btn bg-emerald hover:bg-emerald-hover text-[#09090B] font-semibold;
   }
 
   .btn-secondary {
-    @apply btn border border-border bg-surface hover:bg-elevated hover:border-border-strong text-ink-1;
+    @apply btn border border-border bg-surface hover:bg-[#18181C] hover:border-border-strong text-ink-1;
   }
 
   .btn-ghost {
-    @apply btn border border-border/80 bg-surface/50 hover:bg-surface hover:border-border text-ink-2 hover:text-ink-1;
+    @apply btn border border-border bg-transparent hover:bg-surface hover:border-border-strong text-ink-2 hover:text-ink-1;
   }
 
   .btn-danger {
@@ -95,25 +92,25 @@
 
   /* Input Fields */
   .field {
-    @apply w-full rounded-lg border border-border bg-[#0C121D] px-3.5 py-2 text-sm text-ink-1 placeholder:text-ink-4 transition-colors focus:border-brand/70 focus:outline-none focus:ring-1 focus:ring-brand/30;
+    @apply w-full rounded-md border border-border bg-void px-3 py-2 text-sm text-ink-1 placeholder:text-ink-4 transition-colors duration-150 focus:border-border-strong focus:outline-none focus:ring-1 focus:ring-emerald/40;
   }
 
   /* Shimmer Skeleton */
   .skeleton {
-    @apply relative overflow-hidden rounded-lg bg-surface/60;
+    @apply relative overflow-hidden rounded-md bg-surface;
   }
   .skeleton::after {
     content: "";
     position: absolute;
     inset: 0;
     transform: translateX(-100%);
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.04), transparent);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.03), transparent);
     animation: shimmer 1.8s infinite;
   }
 
   /* Subtle Status Dot */
   .status-dot {
-    @apply inline-block h-2 w-2 rounded-full;
+    @apply inline-block h-1.5 w-1.5 rounded-full;
   }
 }
 

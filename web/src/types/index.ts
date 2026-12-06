@@ -169,3 +169,111 @@ export interface ChatResponse {
   reply: string;
   tool_trace: ToolStep[];
 }
+
+// ───────────────────────────── Data Engineering ─────────────────────────
+export interface PipelineRun {
+  pipeline_run_id: string;
+  batch_id: string;
+  pipeline_name: string;
+  execution_status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | string;
+  start_time: string;
+  end_time: string | null;
+  records_extracted: number;
+  records_processed: number;
+  records_rejected: number;
+  records_written: number;
+  execution_duration: number;
+  error_message: string | null;
+  execution_environment: string;
+  source_watermark: string | null;
+  target_watermark: string | null;
+  quality_score: number | null;
+}
+
+export interface DEOverview {
+  has_runs: boolean;
+  last_successful_run: PipelineRun | null;
+  latest_run: PipelineRun | null;
+  total_runs: number;
+  failed_batches: number;
+  total_records_processed: number;
+  total_valid_records: number;
+  total_rejected_records: number;
+  latest_quality_score: number | null;
+}
+
+export interface DataQualityReport {
+  batch_id: string;
+  pipeline_status: string;
+  generated_at: string;
+  processing_duration_seconds: number;
+  total_records: number;
+  valid_records: number;
+  rejected_records: number;
+  duplicate_records: number;
+  missing_value_counts: Record<string, number>;
+  rule_failure_counts: Record<string, number>;
+  quality_score: number;
+  quality_score_formula: string;
+}
+
+export interface DailyTransactionMetric {
+  full_date: string;
+  transaction_count: number;
+  total_expense: number;
+  total_income: number;
+  total_refunds: number;
+  flagged_count: number;
+  avg_fraud_score: number;
+}
+
+export interface MonthlyTransactionMetric {
+  year_month: string;
+  transaction_count: number;
+  active_users: number;
+  total_expense: number;
+  total_income: number;
+  flagged_count: number;
+  avg_fraud_score: number;
+}
+
+export interface CategorySpendingMetric {
+  category_name: string;
+  transaction_count: number;
+  net_amount: number;
+  avg_amount: number;
+  flagged_count: number;
+  share_pct: number;
+}
+
+export interface FraudTrendMetric {
+  full_date: string;
+  risk_level: string;
+  transaction_count: number;
+  flagged_count: number;
+  flagged_amount: number;
+  avg_fraud_score: number;
+}
+
+export interface WarehouseSummary {
+  backend: string;
+  total_fact_rows: number;
+  dim_users: number;
+  dim_dates: number;
+  dim_categories: number;
+  dim_merchants: number;
+}
+
+export interface DEHealth {
+  status: "healthy" | "degraded";
+  postgres_dw_ready: boolean;
+  redis_ready: boolean;
+  azure_configured: boolean;
+}
+
+export interface PipelineTriggerResponse {
+  status: "queued";
+  pipeline_run_id: string;
+  batch_id: string;
+  message: string;
+}

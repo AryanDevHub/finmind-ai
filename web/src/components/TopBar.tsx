@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
-import { LogOut, Plus, Sparkles } from "lucide-react";
+import { Lock, LogOut, Plus, Search, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { Heartbeat } from "@/hooks/useHeartbeat";
@@ -15,12 +15,13 @@ interface Props {
   threat: ThreatLevel;
   chatOpen: boolean;
   onToggleChat: () => void;
+  onOpenCommand: () => void;
   onAdd: () => void;
   onLogout: () => void;
 }
 
-/** Precision Top Navigation Bar with live telemetry, AI Copilot trigger, and user controls. */
-export function TopBar({ title, user, heartbeat, threat, chatOpen, onToggleChat, onAdd, onLogout }: Props) {
+/** Sticky Top Telemetry Bar: ML Scorer health, RLS status, ⌘K command trigger, and user controls. */
+export function TopBar({ title, user, heartbeat, threat, chatOpen, onToggleChat, onOpenCommand, onAdd, onLogout }: Props) {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const t = THREAT_STYLE[threat];
@@ -36,30 +37,48 @@ export function TopBar({ title, user, heartbeat, threat, chatOpen, onToggleChat,
   }, [menu]);
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-[#090D15]/90 px-4 backdrop-blur-md md:px-6">
-      <div className="flex flex-1 items-center gap-3 min-w-0">
-        <h1 className="truncate text-base font-bold tracking-tight text-ink-1 md:text-lg">{title}</h1>
+    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-void/95 px-4 backdrop-blur-md md:px-6">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <h1 className="truncate text-sm font-semibold tracking-tight text-ink-1 md:text-base">{title}</h1>
       </div>
 
+      {/* ⌘K Command Search Trigger */}
+      <button
+        type="button"
+        onClick={onOpenCommand}
+        aria-label="Open command search"
+        className="hidden items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1 text-xs text-ink-3 transition-colors hover:border-border-strong hover:bg-surface hover:text-ink-1 sm:inline-flex"
+      >
+        <Search className="h-3.5 w-3.5" />
+        <span>Search</span>
+        <kbd className="num rounded border border-border bg-void px-1.5 py-0.2 text-[10px] text-ink-3">⌘K</kbd>
+      </button>
+
       {/* Telemetry Pills */}
-      <div className="hidden items-center gap-2 sm:flex">
-        {/* Heartbeat Status */}
+      <div className="hidden items-center gap-2 lg:flex">
+        {/* ML Scorer / API Health */}
         <div
-          title={up ? "API connected" : "Connecting..."}
-          className="flex items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-1 text-[11px] font-medium"
+          title={up ? "ML Scorer & API Online" : "Connecting to ML Scorer..."}
+          className="flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1 text-[11px] font-medium"
         >
-          <span className="relative flex h-1.5 w-1.5">
-            {up && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald opacity-60" />}
-            <span className={clsx("relative inline-flex h-1.5 w-1.5 rounded-full", up ? "bg-emerald" : "bg-warn")} />
-          </span>
-          <span className="text-ink-2">{up ? "API Online" : "Connecting"}</span>
-          {up && heartbeat.latencyMs !== null && <span className="num text-ink-4 text-[10px]">{heartbeat.latencyMs}ms</span>}
+          <span className={clsx("h-1.5 w-1.5 rounded-full", up ? "bg-emerald" : "bg-warn")} />
+          <span className="text-ink-2">{up ? "ML Scorer" : "Connecting"}</span>
+          {up && heartbeat.latencyMs !== null && <span className="num text-[10px] text-ink-3">{heartbeat.latencyMs}ms</span>}
+        </div>
+
+        {/* RLS Status */}
+        <div
+          title="PostgreSQL Row-Level Security & Read-Only SQL Guard Active"
+          className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-ink-2"
+        >
+          <Lock className="h-3 w-3 text-emerald" />
+          <span>RLS Active</span>
         </div>
 
         {/* Security Threat Level */}
         <div
           title={t.description}
-          className="flex items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold"
+          className="flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1 text-[11px] font-semibold"
           style={{ borderColor: `${t.hex}33`, color: t.hex }}
         >
           <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.hex }} />
@@ -74,10 +93,10 @@ export function TopBar({ title, user, heartbeat, threat, chatOpen, onToggleChat,
           aria-pressed={chatOpen}
           className={clsx(
             "btn-secondary text-xs",
-            chatOpen && "!border-brand !bg-brand/10 !text-brand"
+            chatOpen && "!border-emerald/50 !bg-emerald/10 !text-emerald"
           )}
         >
-          <Sparkles className="h-3.5 w-3.5 text-brand" />
+          <Sparkles className="h-3.5 w-3.5 text-emerald" />
           <span className="hidden sm:inline">AI Advisor</span>
         </button>
 
@@ -88,13 +107,13 @@ export function TopBar({ title, user, heartbeat, threat, chatOpen, onToggleChat,
       </div>
 
       {/* User Avatar Menu */}
-      <div ref={ref} className="relative ml-1">
+      <div ref={ref} className="relative ml-0.5">
         <button
           onClick={() => setMenu((m) => !m)}
           aria-haspopup="menu"
           aria-expanded={menu}
           aria-label="Account menu"
-          className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-xs font-bold text-ink-1 transition-colors hover:border-border-strong hover:bg-elevated"
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-card text-xs font-semibold text-ink-1 transition-colors hover:border-border-strong hover:bg-surface"
         >
           {user.username.slice(0, 1).toUpperCase()}
         </button>

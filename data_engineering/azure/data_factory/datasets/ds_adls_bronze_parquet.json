@@ -1,0 +1,27 @@
+{
+  "name": "DS_ADLS_Bronze_Transactions",
+  "type": "Microsoft.DataFactory/factories/datasets",
+  "properties": {
+    "linkedServiceName": {
+      "referenceName": "LS_ADLS_Gen2_FinMind",
+      "type": "LinkedServiceReference"
+    },
+    "parameters": {
+      "ingestionDate": { "type": "String" },
+      "batchId": { "type": "String" }
+    },
+    "annotations": ["finmind", "bronze"],
+    "type": "Parquet",
+    "typeProperties": {
+      "location": {
+        "type": "AzureBlobFSLocation",
+        "fileSystem": "finmind-data",
+        "folderPath": {
+          "value": "@concat('bronze/transactions/ingestion_date=', dataset().ingestionDate, '/batch_id=', dataset().batchId)",
+          "type": "Expression"
+        }
+      },
+      "compressionCodec": "snappy"
+    }
+  }
+}

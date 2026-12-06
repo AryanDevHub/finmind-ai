@@ -39,6 +39,7 @@ from backend.auth import CurrentUser, get_current_user, get_redis
 from backend.celery_app import celery_app
 from backend.chatbot import GroqLLM, run_agent
 from backend.database import BankConnection, Budget, Transaction, User, dispose_engine, get_session, ping, spent_subquery
+from backend.de_router import router as de_router
 from backend.encryption import encrypt
 from backend.schemas import (
     AnomalyOut, AnomalyReport, BudgetOut, BudgetSet, Category, ChatRequest, ChatResponse, RiskFactorOut, RiskPreview,
@@ -114,6 +115,7 @@ app = FastAPI(
     docs_url=None if _settings.environment == "prod" else "/docs",
     redoc_url=None, openapi_url=None if _settings.environment == "prod" else "/openapi.json",
 )
+app.include_router(de_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_settings.cors_origin_list,       # explicit whitelist; empty => no cross-origin access
