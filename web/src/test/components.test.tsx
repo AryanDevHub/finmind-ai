@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AddTransactionPanel } from "@/components/AddTransactionPanel";
 import { AIChatDrawer } from "@/components/AIChatDrawer";
+import { AuthScreen } from "@/components/AuthScreen";
 import { Dashboard } from "@/components/Dashboard";
 import { FraudGauge } from "@/components/FraudGauge";
 import { ShapBars } from "@/components/ShapBars";
@@ -13,6 +14,7 @@ import { highlightSql, previewJson, ToolCallCard } from "@/components/ToolCallCa
 import { TransactionRow } from "@/components/TransactionRow";
 import { ToastProvider } from "@/components/ui/Toast";
 import * as apiModule from "@/lib/api";
+import { AuthProvider } from "@/lib/auth";
 import type { ToolStep } from "@/types";
 import { FACTORS, tx } from "./factories";
 
@@ -200,6 +202,26 @@ describe("AddTransactionPanel", () => {
     wrap(<AddTransactionPanel open onClose={onClose} />);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+});
+
+describe("AuthScreen", () => {
+  it("displays the guest credentials guide at the bottom and fills them on click", async () => {
+    vi.spyOn(apiModule.authApi, "restore").mockResolvedValue(null);
+    wrap(
+      <AuthProvider>
+        <AuthScreen />
+      </AuthProvider>
+    );
+
+    expect(screen.getByText("Guest Access Guide")).toBeInTheDocument();
+    expect(screen.getByText("qwerty@example.com")).toBeInTheDocument();
+    expect(screen.getByText("12345678")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /fill guest credentials/i }));
+    expect(screen.getByLabelText(/username or email/i)).toHaveValue("qwerty@example.com");
+    expect(screen.getByLabelText(/password/i)).toHaveValue("12345678");
     vi.restoreAllMocks();
   });
 });

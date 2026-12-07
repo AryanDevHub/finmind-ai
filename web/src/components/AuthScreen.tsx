@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
-import { Loader2, LockKeyhole, ShieldCheck, Zap } from "lucide-react";
+import { KeyRound, Loader2, LockKeyhole, ShieldCheck, Zap } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { ApiError } from "@/lib/api";
@@ -16,6 +16,11 @@ const DEMO: { v: number; level: RiskLevel; label: string }[] = [
   { v: 41, level: "MEDIUM", label: "₹8,999 · Electronics · 9:05 PM" },
   { v: 93, level: "CRITICAL", label: "9 rapid attempts in 40s · Card Testing" },
 ];
+
+const GUEST_CREDENTIALS = {
+  id: "qwerty@example.com",
+  password: "12345678",
+} as const;
 
 /** Precision Institutional Auth Screen */
 export function AuthScreen() {
@@ -251,6 +256,44 @@ export function AuthScreen() {
           <p className="mt-5 text-center text-[10px] leading-relaxed text-ink-4">
             Sessions use rotating HttpOnly refresh cookies; reuse of an old token signs out every device in that session.
           </p>
+
+          {/* Guest Access Guide */}
+          <div className="mt-5 rounded-md border border-border bg-void p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-2">
+                <KeyRound className="h-3.5 w-3.5 text-emerald" />
+                <span>Guest Access Guide</span>
+              </div>
+              <span className="rounded border border-emerald/20 bg-emerald/5 px-1.5 py-0.5 text-[10px] font-semibold text-emerald">
+                Demo
+              </span>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-ink-3">
+              Sign in with the guest ID and password below to explore the platform:
+            </p>
+            <dl className="mt-2.5 space-y-1.5 rounded border border-border bg-card px-2.5 py-2 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[11px] text-ink-4">Guest ID</dt>
+                <dd className="num select-all font-medium text-ink-1">{GUEST_CREDENTIALS.id}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
+                <dt className="text-[11px] text-ink-4">Password</dt>
+                <dd className="num select-all font-medium text-ink-1">{GUEST_CREDENTIALS.password}</dd>
+              </div>
+            </dl>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("login");
+                setUsername(GUEST_CREDENTIALS.id);
+                setPassword(GUEST_CREDENTIALS.password);
+                setError(null);
+              }}
+              className="btn-secondary mt-2.5 w-full py-1.5 text-[11px]"
+            >
+              Fill Guest Credentials
+            </button>
+          </div>
         </motion.div>
       </section>
     </div>
