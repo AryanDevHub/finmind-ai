@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { API_BASE } from "@/lib/api";
+import { API_BASE, session } from "@/lib/api";
 
 export interface Heartbeat { status: "checking" | "up" | "down"; latencyMs: number | null }
 
@@ -8,6 +8,10 @@ export interface Heartbeat { status: "checking" | "up" | "down"; latencyMs: numb
 export function useHeartbeat(intervalMs = 10_000): Heartbeat {
   const [hb, setHb] = useState<Heartbeat>({ status: "checking", latencyMs: null });
   useEffect(() => {
+    if (session.isGuest) {
+      setHb({ status: "up", latencyMs: 12 });
+      return;
+    }
     let alive = true;
     const ping = async () => {
       const ctrl = new AbortController();

@@ -12,9 +12,10 @@ import { DataEngineeringDashboard } from "@/components/DataEngineeringDashboard"
 import { InspectionDrawer, type InspectionTarget } from "@/components/InspectionDrawer";
 import { InsightsView } from "@/components/InsightsView";
 import { Logo } from "@/components/Logo";
-import { NAV, Sidebar } from "@/components/Sidebar";
+import { Sidebar } from "@/components/Sidebar";
 import { TopBar } from "@/components/TopBar";
 import { TransactionsView } from "@/components/TransactionsView";
+import { UpiPayModal } from "@/components/UpiPayModal";
 import { useToast } from "@/components/ui/Toast";
 import { useFraudAlerts } from "@/hooks/useFraudAlerts";
 import { useHashRoute } from "@/hooks/useHashRoute";
@@ -26,11 +27,11 @@ import { useDeleteTransaction, useTransactions } from "@/lib/queries";
 import { computeFraudMetrics, THREAT_STYLE } from "@/lib/risk";
 import type { ToolStep, Transaction, User } from "@/types";
 
-function Shell({ user }: { user: User }) {
+function Shell({ user, isGuest = false }: { user: User; isGuest?: boolean }) {
   const { logout } = useAuth();
   const [route, go] = useHashRoute();
-  const [collapsed, setCollapsed] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [upiOpen, setUpiOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [docked, setDocked] = useState(false);
@@ -40,7 +41,7 @@ function Shell({ user }: { user: User }) {
   const del = useDeleteTransaction();
   const toast = useToast();
 
-  // Real-time fraud alerts over WebSocket. Only mounted while logged in.
+  // Real-time fraud alerts over WebSocket. Only mounted while logged in (no-op in guest mode).
   useFraudAlerts();
 
   const { data: bankConns, isLoading: bankLoading, refetch: refetchBank } = useBankConnections();
@@ -48,6 +49,7 @@ function Shell({ user }: { user: User }) {
   const threat = useMemo(() => computeFraudMetrics(txs ?? []).threat, [txs]);
   const t = THREAT_STYLE[threat];
   const openAdd = useCallback(() => setAddOpen(true), []);
+  const openChat = useCallback(() => setChatOpen(true), []);
   const closeChat = useCallback(() => setChatOpen(false), []);
   const toggleDock = useCallback(() => setDocked((d) => !d), []);
   const openCmd = useCallback(() => setCmdOpen(true), []);
@@ -87,35 +89,33 @@ function Shell({ user }: { user: User }) {
     return () => window.removeEventListener("keydown", on);
   }, [cmdOpen]);
 
-  const title = NAV.find((n) => n.id === route)?.label ?? "Command Center";
-
   return (
-    <div className="flex min-h-screen bg-void">
+    <div className="min-h-screen bg-void">
       {/* Global threat hairline at top */}
       <div
         aria-hidden
         className="fixed inset-x-0 top-0 z-[60] h-[2px] transition-colors duration-200"
         style={{ backgroundColor: t.hex }}
       />
-      <Sidebar
+
+      <TopBar
         route={route}
         onNavigate={go}
-        collapsed={collapsed}
-        onToggleCollapse={() => setCollapsed((c) => !c)}
+        user={user}
+        isGuest={isGuest}
+        heartbeat={heartbeat}
+        threat={threat}
+        chatOpen={chatOpen}
+        onToggleChat={() => setChatOpen((o) => !o)}
+        onOpenCommand={openCmd}
+        onAdd={openAdd}
+        onLogout={() => void logout()}
       />
-      <div className={`flex min-w-0 flex-1 flex-col transition-[padding] duration-200 ${chatOpen && docked ? "lg:pr-[420px]" : ""}`}>
-        <TopBar
-          title={title}
-          user={user}
-          heartbeat={heartbeat}
-          threat={threat}
-          chatOpen={chatOpen}
-          onToggleChat={() => setChatOpen((o) => !o)}
-          onOpenCommand={openCmd}
-          onAdd={openAdd}
-          onLogout={() => void logout()}
-        />
-        <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 pb-28 md:p-6 md:pb-10">
+
+      <div className={`mx-auto flex max-w-[1480px] gap-4 px-3 pb-28 pt-4 md:px-6 md:pb-10 transition-[padding] duration-200 ${chatOpen && docked ? "lg:pr-[440px]" : ""}`}>
+        <Sidebar route={route} onNavigate={go} />
+
+        <main className="min-w-0 flex-1">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={route}
@@ -124,7 +124,17 @@ function Shell({ user }: { user: User }) {
               exit={{ opacity: 0, y: -4 }}
               transition={quickTransition}
             >
-              {route === "dashboard" && <Dashboard onAdd={openAdd} goTo={go} onInspect={inspectTx} />}
+              {route === "dashboard" && (
+                <Dashboard
+                  onAdd={openAdd}
+                  onUpiPay={() => setUpiOpen(true)}
+                  goTo={go}
+                  onInspect={inspectTx}
+                  onOpenChat={openChat}
+                  onInspectSql={inspectSql}
+                  username={user.username}
+                />
+              )}
               {route === "bank" && (
                 <div className="mx-auto max-w-4xl">
                   <BankConnectCard
@@ -142,7 +152,9 @@ function Shell({ user }: { user: User }) {
           </AnimatePresence>
         </main>
       </div>
+
       <AddTransactionPanel open={addOpen} onClose={() => setAddOpen(false)} />
+      <UpiPayModal open={upiOpen} onClose={() => setUpiOpen(false)} />
       <AIChatDrawer
         open={chatOpen}
         docked={docked}
@@ -185,5 +197,5 @@ export default function App() {
     );
   }
   if (state.status === "anon") return <AuthScreen />;
-  return <Shell user={state.user} />;
+  return <Shell user={state.user} isGuest={state.isGuest} />;
 }

@@ -8,17 +8,21 @@
  *  • If refresh fails the session is dropped and `onSessionExpired` listeners fire.
  */
 import type { User } from "@/types";
+import { handleGuestRequest, resetDemoStore } from "./demoData";
 
 export const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? "/api").replace(/\/$/, "");
 const BASE = API_BASE;
 
 let accessToken: string | null = null;
+let guestMode = false;
 const expiredListeners = new Set<() => void>();
 
 export const session = {
   get token(): string | null { return accessToken; },
-  set(token: string): void { accessToken = token; },
-  clear(): void { accessToken = null; },
+  get isGuest(): boolean { return guestMode; },
+  set(token: string): void { accessToken = token; guestMode = false; },
+  setGuest(active: boolean): void { guestMode = active; if (active) { accessToken = null; resetDemoStore(); } },
+  clear(): void { accessToken = null; guestMode = false; },
 };
 
 export function onSessionExpired(fn: () => void): () => void {
@@ -108,6 +112,9 @@ async function send(path: string, o: RequestOptions): Promise<Response> {
 }
 
 export async function api<T = void>(path: string, o: RequestOptions = {}): Promise<T> {
+  if (guestMode) {
+    return handleGuestRequest<T>(path, { method: o.method, json: o.json });
+  }
   let res = await send(path, o);
   if (res.status === 401 && o.auth !== false && !path.startsWith("/auth/")) {
     if (await refreshSession()) {

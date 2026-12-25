@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { useToast } from "@/components/ui/Toast";
-import { api, API_BASE } from "@/lib/api";
+import { api, API_BASE, session } from "@/lib/api";
 import { formatINR } from "@/lib/format";
 import { qk } from "@/lib/queries";
 import type { RiskLevel } from "@/types";
@@ -42,6 +42,10 @@ export function useFraudAlerts(): LiveStatus {
   const [status, setStatus] = useState<LiveStatus>("connecting");
 
   useEffect(() => {
+    if (session.isGuest) {
+      setStatus("live");
+      return;
+    }
     let stopped = false;
     let sock: WebSocket | null = null;
     let retry = 0;

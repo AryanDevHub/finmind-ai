@@ -18,13 +18,13 @@ export function ForecastChart({ weeks }: { weeks: readonly ForecastWeek[] }) {
           <YAxis {...AXIS} tickFormatter={formatCompactINR} width={52} domain={[0, "auto"]} />
           <Tooltip content={<ChartTooltip title="Week of" rows={(e) => {
             const v = e.value;
-            if (e.dataKey === "mean") return { name: "Forecast", value: formatINR(Number(v)), color: "#22D3EE" };
+            if (e.dataKey === "mean") return { name: "Forecast", value: formatINR(Number(v)), color: "#10B981" };
             if (Array.isArray(v)) return { name: e.dataKey === "b80" ? "80% band" : "95% band", value: `${formatCompactINR(Number(v[0]))} – ${formatCompactINR(Number(v[1]))}` };
             return null;
           }} />} />
-          <Area dataKey="b95" stroke="none" fill="#22D3EE" fillOpacity={0.1} isAnimationActive={!reduce} />
-          <Area dataKey="b80" stroke="none" fill="#22D3EE" fillOpacity={0.22} isAnimationActive={!reduce} />
-          <Line dataKey="mean" type="monotone" stroke="#22D3EE" strokeWidth={2.5} dot={{ r: 3.5, fill: "#22D3EE", stroke: "#070A11", strokeWidth: 2 }} isAnimationActive={!reduce} />
+          <Area dataKey="b95" stroke="none" fill="#10B981" fillOpacity={0.1} isAnimationActive={!reduce} />
+          <Area dataKey="b80" stroke="none" fill="#10B981" fillOpacity={0.22} isAnimationActive={!reduce} />
+          <Line dataKey="mean" type="monotone" stroke="#10B981" strokeWidth={2.5} dot={{ r: 3.5, fill: "#10B981", stroke: "#FFFFFF", strokeWidth: 2 }} isAnimationActive={!reduce} />
         </ComposedChart>
       </ResponsiveContainer>
     </div>

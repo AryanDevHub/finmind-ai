@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
-import { KeyRound, Loader2, LockKeyhole, ShieldCheck, Zap } from "lucide-react";
+import { ArrowRight, KeyRound, Loader2, LockKeyhole, ShieldCheck, Sparkles, Zap } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { ApiError } from "@/lib/api";
@@ -22,9 +22,9 @@ const GUEST_CREDENTIALS = {
   password: "12345678",
 } as const;
 
-/** Precision Institutional Auth Screen */
+/** Precision Fintech Auth Screen with Login, Registration, and 1-Click Guest Demo Mode */
 export function AuthScreen() {
-  const { login, register } = useAuth();
+  const { login, loginAsGuest, register } = useAuth();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -75,7 +75,7 @@ export function AuthScreen() {
       <section className="relative hidden flex-col justify-between border-r border-border bg-card p-12 lg:flex">
         <div>
           <Logo />
-          <div className="mt-2 inline-flex items-center gap-1.5 rounded border border-emerald/20 bg-emerald/5 px-2 py-0.5 text-[11px] font-semibold text-emerald">
+          <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-emerald/25 bg-emerald/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
             Institutional Financial Telemetry
           </div>
@@ -90,7 +90,7 @@ export function AuthScreen() {
             flagged ones are pushed to your dashboard live. Bank data arrives through the RBI Account Aggregator framework.
           </p>
 
-          <div className="glass mt-8 inline-flex max-w-sm flex-col items-center gap-3 p-5">
+          <div className="glass mt-8 inline-flex max-w-sm flex-col items-center gap-3 bg-surface p-6">
             <AnimatePresence mode="wait">
               <motion.div
                 key={demo}
@@ -103,22 +103,22 @@ export function AuthScreen() {
                 <p className="num text-xs font-semibold text-ink-2">{d.label}</p>
               </motion.div>
             </AnimatePresence>
-            <p className="text-[10px] uppercase tracking-wider text-ink-4">Illustrative examples</p>
+            <p className="text-[10px] uppercase tracking-wider text-ink-4">Illustrative model telemetry</p>
           </div>
         </div>
 
         <ul className="flex flex-wrap gap-5 border-t border-border pt-4 text-[11px] text-ink-3">
           <li className="flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald" />
-            <span>Rotating refresh tokens with reuse detection</span>
+            <span>Rotating refresh tokens</span>
           </li>
           <li className="flex items-center gap-1.5">
             <LockKeyhole className="h-3.5 w-3.5 text-emerald" />
-            <span>AES-256-GCM encrypted bank consent</span>
+            <span>AES-256-GCM bank consent</span>
           </li>
           <li className="flex items-center gap-1.5">
-            <Zap className="h-3.5 w-3.5 text-brand" />
-            <span>Read-only, allow-listed SQL agent</span>
+            <Zap className="h-3.5 w-3.5 text-emerald" />
+            <span>Read-only SQL Guard AI</span>
           </li>
         </ul>
       </section>
@@ -126,17 +126,17 @@ export function AuthScreen() {
       {/* Right Column: Authentication Card */}
       <section className="flex items-center justify-center p-6 sm:p-12">
         <motion.div
-          initial={{ opacity: 0, y: 16 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={spring}
-          className="glass-elevated w-full max-w-[380px] p-6 sm:p-7"
+          className="glass-elevated w-full max-w-[400px] p-6 sm:p-7"
         >
           <div className="mb-6 lg:hidden">
             <Logo />
           </div>
 
           {/* Segmented Mode Selector with layoutId */}
-          <div role="tablist" className="mb-6 grid grid-cols-2 rounded-md border border-border bg-void p-1">
+          <div role="tablist" className="mb-6 grid grid-cols-2 rounded-full border border-border bg-surface p-1">
             {(["login", "register"] as const).map((m) => {
               const active = mode === m;
               return (
@@ -149,15 +149,15 @@ export function AuthScreen() {
                     setError(null);
                   }}
                   className={clsx(
-                    "relative rounded py-1.5 text-xs font-medium transition-colors duration-150",
-                    active ? "text-ink-1" : "text-ink-3 hover:text-ink-1"
+                    "relative rounded-full py-1.5 text-xs font-semibold transition-colors duration-150",
+                    active ? "text-white dark:text-void" : "text-ink-3 hover:text-ink-1"
                   )}
                 >
                   {active && (
                     <motion.span
                       layoutId="auth-mode-indicator"
                       transition={spring}
-                      className="absolute inset-0 rounded border border-border-strong bg-surface"
+                      className="absolute inset-0 rounded-full bg-forest dark:bg-ink-1"
                     />
                   )}
                   <span className="relative z-10">{m === "login" ? "Sign In" : "Create Account"}</span>
@@ -232,7 +232,7 @@ export function AuthScreen() {
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
+                  className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger"
                 >
                   {error}
                 </motion.p>
@@ -242,42 +242,50 @@ export function AuthScreen() {
             <button
               type="submit"
               disabled={busy || !username || !password}
-              className="btn-primary w-full py-2.5 mt-2"
+              className="btn-forest mt-2 w-full py-2.5"
             >
-              {busy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <LockKeyhole className="h-4 w-4" />
-              )}
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LockKeyhole className="h-4 w-4" />}
               <span>{mode === "login" ? "Sign In" : "Create Account"}</span>
             </button>
           </form>
 
-          <p className="mt-5 text-center text-[10px] leading-relaxed text-ink-4">
-            Sessions use rotating HttpOnly refresh cookies; reuse of an old token signs out every device in that session.
-          </p>
+          {/* Divider */}
+          <div className="my-5 flex items-center gap-3">
+            <span className="h-px flex-1 bg-border" />
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-4">Or explore instantly</span>
+            <span className="h-px flex-1 bg-border" />
+          </div>
 
-          {/* Guest Access Guide */}
-          <div className="mt-5 rounded-md border border-border bg-void p-3.5">
+          {/* 1-Click Login as Guest (Demo Data) + Guest Access Guide */}
+          <div className="rounded-xl border border-border bg-surface p-3.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-2">
-                <KeyRound className="h-3.5 w-3.5 text-emerald" />
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-1">
+                <Sparkles className="h-3.5 w-3.5 text-emerald" />
                 <span>Guest Access Guide</span>
               </div>
-              <span className="rounded border border-emerald/20 bg-emerald/5 px-1.5 py-0.5 text-[10px] font-semibold text-emerald">
+              <span className="rounded-full bg-mint-soft px-2 py-0.5 text-[10px] font-semibold text-forest">
                 Demo
               </span>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-              Sign in with the guest ID and password below to explore the platform:
+              Explore instantly with preloaded demo data, or sign in with the guest credentials below:
             </p>
-            <dl className="mt-2.5 space-y-1.5 rounded border border-border bg-card px-2.5 py-2 text-xs">
+            <button
+              type="button"
+              onClick={loginAsGuest}
+              className="btn-primary mt-2.5 w-full py-2.5 text-xs"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Login as Guest (Demo Data)</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <dl className="mt-2.5 space-y-1 rounded-lg border border-border bg-card px-2.5 py-2 text-[11px]">
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-[11px] text-ink-4">Guest ID</dt>
+                <dt className="text-ink-4">Guest ID</dt>
                 <dd className="num select-all font-medium text-ink-1">{GUEST_CREDENTIALS.id}</dd>
               </div>
-              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
-                <dt className="text-[11px] text-ink-4">Password</dt>
+              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1">
+                <dt className="text-ink-4">Password</dt>
                 <dd className="num select-all font-medium text-ink-1">{GUEST_CREDENTIALS.password}</dd>
               </div>
             </dl>
@@ -289,7 +297,7 @@ export function AuthScreen() {
                 setPassword(GUEST_CREDENTIALS.password);
                 setError(null);
               }}
-              className="btn-secondary mt-2.5 w-full py-1.5 text-[11px]"
+              className="btn-secondary mt-2 w-full py-1.5 text-[11px]"
             >
               Fill Guest Credentials
             </button>

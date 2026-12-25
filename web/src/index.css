@@ -2,10 +2,41 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ───────────────────────── Base Styles ───────────────────────── */
+/* ───────────────────────── Theme Tokens ───────────────────────── */
 @layer base {
-  :root {
+  :root,
+  html.light {
+    color-scheme: light;
+    --c-void: 243 245 244;          /* #F3F5F4 soft mint-gray canvas */
+    --c-card: 255 255 255;          /* #FFFFFF crisp white card */
+    --c-surface: 246 248 247;       /* #F6F8F7 subtle surface */
+    --c-elevated: 255 255 255;      /* #FFFFFF modal / drawer */
+    --c-border-subtle: 238 242 240; /* #EEF2F0 */
+    --c-border: 226 232 229;        /* #E2E8E5 1px hairline */
+    --c-border-strong: 203 213 208; /* #CBD5D0 focus/hover hairline */
+    --c-ink-1: 15 23 42;            /* #0F172A primary slate */
+    --c-ink-2: 71 85 105;           /* #475569 secondary */
+    --c-ink-3: 100 116 139;         /* #64748B muted */
+    --c-ink-4: 148 163 184;         /* #94A3B8 dim */
+    --c-brand: 15 41 30;            /* #0F291E deep forest */
+    --c-brand-hover: 22 59 43;      /* #163B2B */
+  }
+
+  html.dark {
     color-scheme: dark;
+    --c-void: 11 17 21;             /* #0B1115 deep slate-teal obsidian */
+    --c-card: 19 27 33;             /* #131B21 elevated card */
+    --c-surface: 25 35 43;          /* #19232B hover / secondary surface */
+    --c-elevated: 25 35 43;         /* #19232B modal / drawer */
+    --c-border-subtle: 26 36 44;    /* #1A242C */
+    --c-border: 33 45 54;           /* #212D36 subtle 1px border */
+    --c-border-strong: 48 64 76;    /* #30404C */
+    --c-ink-1: 248 250 252;         /* #F8FAFC */
+    --c-ink-2: 203 213 225;         /* #CBD5E1 */
+    --c-ink-3: 148 163 184;         /* #94A3B8 */
+    --c-ink-4: 100 116 139;         /* #64748B */
+    --c-brand: 52 211 153;          /* #34D399 mint-emerald */
+    --c-brand-hover: 16 185 129;    /* #10B981 */
   }
 
   html, body, #root {
@@ -15,16 +46,15 @@
   }
 
   body {
-    @apply bg-void font-sans text-ink-1 antialiased selection:bg-emerald/20 selection:text-white;
-    background-color: #09090B;
+    @apply bg-void font-sans text-ink-1 antialiased selection:bg-emerald/20 selection:text-ink-1;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
   *:focus-visible {
-    @apply outline-none ring-1 ring-emerald/70 ring-offset-2 ring-offset-void;
+    @apply outline-none ring-2 ring-emerald/60 ring-offset-2 ring-offset-void;
   }
 
-  /* Micro Custom Scrollbar */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -33,7 +63,7 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply rounded-full bg-border hover:bg-ink-4 transition-colors duration-150;
+    @apply rounded-full bg-border-strong/70 hover:bg-ink-4 transition-colors duration-150;
   }
 
   input[type="number"]::-webkit-inner-spin-button,
@@ -43,43 +73,50 @@
   }
 }
 
-/* ───────────────────────── Precision Swiss Fintech Components ───────────────────────── */
+/* ───────────────────────── Precision Fintech Components ───────────────────────── */
 @layer components {
-  /* Precision Surface Card — Crisp 1px hairline border (#1F1F23) */
   .glass, .glass-static {
-    @apply relative rounded-lg border border-border bg-card text-ink-1 transition-colors duration-150;
+    @apply relative rounded-2xl border border-border bg-card text-ink-1 shadow-card transition-all duration-150;
   }
   .glass:hover {
-    @apply border-border-strong bg-surface/60;
+    @apply border-border-strong shadow-cardHover;
   }
 
-  /* Elevated surface: modals, floating drawers, tooltips */
+  .hero-card {
+    @apply relative rounded-3xl border border-border bg-card text-ink-1 shadow-card transition-all duration-200;
+  }
+  html.dark .hero-card {
+    background: linear-gradient(145deg, #131B21 0%, #0E1F1A 100%);
+    border-color: rgba(52, 211, 153, 0.22);
+  }
+
   .glass-elevated {
-    @apply rounded-lg border border-border-strong bg-elevated shadow-modal;
+    @apply rounded-2xl border border-border-strong bg-elevated shadow-modal;
   }
 
-  /* Tabular Numerals — Fixed-width digits for currency, risk scores, latency & SQL */
   .num {
     @apply font-mono tabular-nums;
     font-variant-numeric: tabular-nums slashed-zero;
   }
 
-  /* Architectural Micro-label */
   .label {
-    @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-3;
+    @apply text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-3;
   }
 
-  /* Buttons */
   .btn {
-    @apply inline-flex select-none items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-medium tracking-wide transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40 active:scale-[0.98];
+    @apply inline-flex select-none items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold tracking-wide transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40 active:scale-[0.98];
   }
 
   .btn-primary {
-    @apply btn bg-emerald hover:bg-emerald-hover text-[#09090B] font-semibold;
+    @apply btn bg-mint hover:bg-mint-hover text-forest font-semibold;
+  }
+
+  .btn-forest {
+    @apply btn bg-forest hover:bg-forest-hover text-white font-semibold;
   }
 
   .btn-secondary {
-    @apply btn border border-border bg-surface hover:bg-[#18181C] hover:border-border-strong text-ink-1;
+    @apply btn border border-border bg-card hover:bg-surface hover:border-border-strong text-ink-1;
   }
 
   .btn-ghost {
@@ -90,31 +127,27 @@
     @apply btn border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20;
   }
 
-  /* Input Fields */
   .field {
-    @apply w-full rounded-md border border-border bg-void px-3 py-2 text-sm text-ink-1 placeholder:text-ink-4 transition-colors duration-150 focus:border-border-strong focus:outline-none focus:ring-1 focus:ring-emerald/40;
+    @apply w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink-1 placeholder:text-ink-4 transition-colors duration-150 focus:border-forest/50 dark:focus:border-emerald/60 focus:bg-card focus:outline-none focus:ring-2 focus:ring-emerald/20;
   }
 
-  /* Shimmer Skeleton */
   .skeleton {
-    @apply relative overflow-hidden rounded-md bg-surface;
+    @apply relative overflow-hidden rounded-xl bg-surface;
   }
   .skeleton::after {
     content: "";
     position: absolute;
     inset: 0;
     transform: translateX(-100%);
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.03), transparent);
+    background: linear-gradient(90deg, transparent, rgba(16, 185, 129, 0.06), transparent);
     animation: shimmer 1.8s infinite;
   }
 
-  /* Subtle Status Dot */
   .status-dot {
     @apply inline-block h-1.5 w-1.5 rounded-full;
   }
 }
 
-/* Reduced Motion Support */
 @media (prefers-reduced-motion: reduce) {
   .skeleton::after, * {
     animation-duration: 0.01ms !important;

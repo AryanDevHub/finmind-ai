@@ -10,11 +10,11 @@ import type { ChatMessage, ChatResponse, ToolStep } from "@/types";
 import { ToolCallCard } from "./ToolCallCard";
 
 const SUGGESTIONS = [
-  "Analyze my spending velocity",
+  "Analyze my cash flow",
   "Any fraud risks this week?",
   "Where can I save ₹5,000?",
+  "Find my recurring charges",
   "How much did I spend on Food last month?",
-  "Find my recurring charges and total them",
 ];
 
 let seq = 0;
@@ -26,7 +26,7 @@ function inline(text: string): ReactNode[] {
     .split(/(\*\*[^*]+\*\*)/g)
     .map((p, i) =>
       p.startsWith("**") && p.endsWith("**") ? (
-        <strong key={i} className="font-semibold text-ink-1">
+        <strong key={i} className="font-semibold text-current">
           {p.slice(2, -2)}
         </strong>
       ) : (
@@ -37,16 +37,16 @@ function inline(text: string): ReactNode[] {
 
 function Thinking() {
   return (
-    <div className="flex items-center gap-1.5 px-1 py-2" role="status" aria-label="Advisor is thinking">
+    <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-bl-sm border border-border bg-surface px-3.5 py-2.5" role="status" aria-label="Advisor is thinking">
       {[0, 1, 2].map((i) => (
         <motion.span
           key={i}
-          className="h-1.5 w-1.5 rounded-full bg-brand"
-          animate={{ opacity: [0.25, 1, 0.25], scale: [0.8, 1.2, 0.8] }}
-          transition={{ duration: 1.1, repeat: Infinity, delay: i * 0.18 }}
+          className="h-1.5 w-1.5 rounded-full bg-emerald"
+          animate={{ opacity: [0.3, 1, 0.3], scale: [0.85, 1.2, 0.85] }}
+          transition={{ duration: 1, repeat: Infinity, delay: i * 0.16 }}
         />
       ))}
-      <span className="ml-2 text-xs text-ink-3">Analyzing financial records…</span>
+      <span className="ml-1.5 text-[11px] font-medium text-ink-3">Querying ledger…</span>
     </div>
   );
 }
@@ -66,7 +66,7 @@ function AssistantMessage({
 
   useEffect(() => {
     if (!msg.animate || revealed >= steps.length) return;
-    const t = setTimeout(() => setRevealed((r) => r + 1), 500);
+    const t = setTimeout(() => setRevealed((r) => r + 1), 450);
     return () => clearTimeout(t);
   }, [msg.animate, revealed, steps.length]);
 
@@ -77,9 +77,9 @@ function AssistantMessage({
   }, [msg.animate, ready, done, msg.id, onAnimated]);
 
   return (
-    <div className="flex gap-2.5">
-      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-emerald">
-        <Sparkles className="h-3 w-3" />
+    <div className="flex items-end gap-2">
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-emerald/25 bg-mint-soft text-forest dark:bg-emerald/15 dark:text-emerald">
+        <Sparkles className="h-3.5 w-3.5" />
       </span>
       <div className="min-w-0 flex-1 space-y-2">
         {steps.slice(0, Math.min(revealed + 1, steps.length)).map((s, i) => (
@@ -88,14 +88,14 @@ function AssistantMessage({
         {ready && (
           <div
             className={clsx(
-              "whitespace-pre-wrap rounded-xl rounded-tl-sm border px-3.5 py-2.5 text-xs leading-relaxed",
+              "max-w-[92%] whitespace-pre-wrap rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-xs leading-relaxed",
               msg.error
                 ? "border-danger/30 bg-danger/10 text-danger"
-                : "border-border bg-surface text-ink-2"
+                : "border-border bg-surface text-ink-1"
             )}
           >
             {inline(shown)}
-            {!done && <span aria-hidden className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] bg-brand animate-pulse" />}
+            {!done && <span aria-hidden className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] bg-emerald animate-pulse" />}
           </div>
         )}
       </div>
@@ -111,7 +111,7 @@ interface Props {
   onInspectSql?: (step: ToolStep) => void;
 }
 
-/** Slide-out AI Financial Copilot drawer. */
+/** Instagram-DM-inspired sleek AI Financial Advisor Drawer with SQL Guard traces. */
 export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -225,20 +225,21 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
             className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-card shadow-modal sm:w-[420px]"
           >
             {/* Header */}
-            <header className="flex h-14 items-center gap-3 border-b border-border px-4">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-emerald">
-                <Sparkles className="h-3.5 w-3.5" />
-              </span>
+            <header className="flex h-16 items-center gap-3 border-b border-border px-4">
+              <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-mint-soft text-forest dark:bg-emerald/15 dark:text-emerald">
+                <Sparkles className="h-4 w-4" />
+                <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald" />
+              </div>
               <div className="min-w-0 flex-1">
-                <h2 className="text-xs font-bold text-ink-1">AI Advisor</h2>
-                <p className="truncate text-[10px] text-ink-3">Llama 3.3 70B · Sandboxed SQL Analytics</p>
+                <h2 className="text-xs font-bold text-ink-1">FinMind AI Advisor</h2>
+                <p className="truncate text-[10.5px] text-ink-3">Active now · Read-only SQL Guard + RAG</p>
               </div>
 
               {messages.length > 0 && (
                 <button
                   onClick={() => setMessages([])}
                   aria-label="Clear chat"
-                  className="rounded-md p-1.5 text-ink-3 hover:bg-surface hover:text-ink-1"
+                  className="rounded-full p-2 text-ink-3 hover:bg-surface hover:text-ink-1"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -246,16 +247,16 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
               <button
                 onClick={onToggleDock}
                 aria-label={docked ? "Undock" : "Dock beside content"}
-                className="hidden rounded-md p-1.5 text-ink-3 hover:bg-surface hover:text-ink-1 lg:block"
+                className="hidden rounded-full p-2 text-ink-3 hover:bg-surface hover:text-ink-1 lg:block"
               >
                 {docked ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
               </button>
               <button
                 onClick={onClose}
                 aria-label="Close"
-                className="rounded-md p-1.5 text-ink-3 hover:bg-surface hover:text-ink-1"
+                className="rounded-full p-2 text-ink-3 hover:bg-surface hover:text-ink-1"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-4 w-4" />
               </button>
             </header>
 
@@ -268,15 +269,15 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
               }}
               className="flex-1 overflow-y-auto px-4 py-4"
             >
-              <div ref={inner} className="space-y-3.5">
+              <div ref={inner} className="space-y-4">
                 {messages.length === 0 && (
-                  <div className="pt-8 text-center">
-                    <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface text-brand">
+                  <div className="pt-10 text-center">
+                    <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-mint-soft text-forest dark:bg-emerald/15 dark:text-emerald">
                       <Sparkles className="h-5 w-5" />
                     </div>
-                    <p className="text-xs font-bold text-ink-1">Financial Intelligence Copilot</p>
-                    <p className="mx-auto mt-1 max-w-[260px] text-[11px] leading-relaxed text-ink-3">
-                      Ask about your cashflow, recurring bills, or anomalies. Every SQL step is rendered transparently.
+                    <p className="text-sm font-bold text-ink-1">What can I help with?</p>
+                    <p className="mx-auto mt-1 max-w-[270px] text-xs leading-relaxed text-ink-3">
+                      Ask about your cashflow, recurring bills, budgets, or flagged alerts. Every SQL query is auditable.
                     </p>
                   </div>
                 )}
@@ -289,14 +290,14 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
                       animate={{ opacity: 1, y: 0 }}
                       className="flex justify-end"
                     >
-                      <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg rounded-tr-sm border border-border-strong bg-surface px-3 py-2 text-xs text-ink-1">
+                      <p className="max-w-[82%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-forest px-3.5 py-2.5 text-xs font-medium leading-relaxed text-white dark:bg-emerald dark:text-void">
                         {m.content}
                       </p>
                     </motion.div>
                   ) : m.pending ? (
-                    <div key={m.id} className="flex gap-2">
-                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-brand">
-                        <Sparkles className="h-3 w-3" />
+                    <div key={m.id} className="flex items-end gap-2">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-emerald/25 bg-mint-soft text-forest dark:bg-emerald/15 dark:text-emerald">
+                        <Sparkles className="h-3.5 w-3.5" />
                       </span>
                       <Thinking />
                     </div>
@@ -307,15 +308,15 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
               </div>
             </div>
 
-            {/* Footer Input */}
+            {/* Footer Floating Composer */}
             <footer className="border-t border-border p-3">
               {messages.length === 0 && (
-                <div className="mb-2 flex flex-wrap gap-1">
+                <div className="mb-2.5 flex flex-wrap gap-1.5">
                   {SUGGESTIONS.map((s) => (
                     <button
                       key={s}
                       onClick={() => void send(s)}
-                      className="rounded border border-border bg-surface/50 px-2 py-1 text-[11px] text-ink-3 transition-colors hover:border-brand/40 hover:text-ink-1"
+                      className="rounded-full border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-2 transition-colors hover:border-emerald/40 hover:text-ink-1"
                     >
                       {s}
                     </button>
@@ -323,7 +324,7 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
                 </div>
               )}
 
-              <div className="flex items-end gap-2 rounded-md border border-border bg-void p-1.5 focus-within:border-border-strong">
+              <div className="flex items-end gap-2 rounded-full border border-border bg-surface px-3 py-1.5 focus-within:border-border-strong">
                 <textarea
                   ref={area}
                   value={input}
@@ -335,15 +336,15 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
                     e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 100)}px`;
                   }}
                   onKeyDown={onKey}
-                  placeholder="Ask a question about your finances..."
+                  placeholder="Message FinMind AI..."
                   aria-label="Message the AI advisor"
-                  className="max-h-[100px] min-h-[32px] flex-1 resize-none bg-transparent px-2 py-1 text-xs text-ink-1 placeholder:text-ink-4 focus:outline-none"
+                  className="max-h-[100px] min-h-[28px] flex-1 resize-none bg-transparent px-1 py-1 text-xs text-ink-1 placeholder:text-ink-4 focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
                 />
                 <button
                   onClick={() => void send(input)}
                   disabled={sending || !input.trim()}
                   aria-label="Send message"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-emerald text-white transition-opacity hover:bg-emerald-hover disabled:opacity-30"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-mint text-forest transition-all hover:bg-mint-hover disabled:opacity-35"
                 >
                   <ArrowUp className="h-3.5 w-3.5" />
                 </button>

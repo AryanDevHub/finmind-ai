@@ -1,16 +1,22 @@
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
-import { Lock, LogOut, Plus, Search, Sparkles } from "lucide-react";
+import { Lock, LogOut, Moon, Plus, Search, Sparkles, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import type { Route } from "@/hooks/useHashRoute";
 import type { Heartbeat } from "@/hooks/useHeartbeat";
 import { spring } from "@/lib/motion";
 import { THREAT_STYLE } from "@/lib/risk";
+import { useTheme } from "@/lib/theme";
 import type { ThreatLevel, User } from "@/types";
+import { Logo } from "./Logo";
+import { NAV } from "./Sidebar";
 
 interface Props {
-  title: string;
+  route: Route;
+  onNavigate?: (r: Route) => void;
   user: User;
+  isGuest?: boolean;
   heartbeat: Heartbeat;
   threat: ThreatLevel;
   chatOpen: boolean;
@@ -20,12 +26,27 @@ interface Props {
   onLogout: () => void;
 }
 
-/** Sticky Top Telemetry Bar: ML Scorer health, RLS status, ⌘K command trigger, and user controls. */
-export function TopBar({ title, user, heartbeat, threat, chatOpen, onToggleChat, onOpenCommand, onAdd, onLogout }: Props) {
+/**
+ * Clean Top Telemetry & Action Bar (no duplicate horizontal nav tabs — navigation lives in the vertical pill rail).
+ */
+export function TopBar({
+  route,
+  user,
+  isGuest = false,
+  heartbeat,
+  threat,
+  chatOpen,
+  onToggleChat,
+  onOpenCommand,
+  onAdd,
+  onLogout,
+}: Props) {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const { theme, toggleTheme } = useTheme();
   const t = THREAT_STYLE[threat];
   const up = heartbeat.status === "up";
+  const pageTitle = NAV.find((n) => n.id === route)?.label ?? "Overview";
 
   useEffect(() => {
     if (!menu) return;
@@ -37,114 +58,128 @@ export function TopBar({ title, user, heartbeat, threat, chatOpen, onToggleChat,
   }, [menu]);
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-void/95 px-4 backdrop-blur-md md:px-6">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <h1 className="truncate text-sm font-semibold tracking-tight text-ink-1 md:text-base">{title}</h1>
+    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-border bg-void/90 px-4 backdrop-blur-md md:px-6">
+      {/* Left: Brand + Current Section Title */}
+      <div className="flex min-w-0 items-center gap-3">
+        <Logo />
+        <span className="hidden h-4 w-px bg-border sm:inline-block" />
+        <h1 className="hidden truncate text-sm font-semibold tracking-tight text-ink-2 sm:inline-block">
+          {pageTitle}
+        </h1>
+        {isGuest && (
+          <span className="hidden rounded-full border border-emerald/30 bg-mint-soft px-2.5 py-0.5 text-[10px] font-semibold text-forest dark:bg-emerald/15 dark:text-emerald md:inline-flex">
+            Guest Demo
+          </span>
+        )}
       </div>
 
-      {/* ⌘K Command Search Trigger */}
-      <button
-        type="button"
-        onClick={onOpenCommand}
-        aria-label="Open command search"
-        className="hidden items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1 text-xs text-ink-3 transition-colors hover:border-border-strong hover:bg-surface hover:text-ink-1 sm:inline-flex"
-      >
-        <Search className="h-3.5 w-3.5" />
-        <span>Search</span>
-        <kbd className="num rounded border border-border bg-void px-1.5 py-0.2 text-[10px] text-ink-3">⌘K</kbd>
-      </button>
+      {/* Right: Search, Telemetry, AI Advisor, Add +, Theme Toggle (mobile) & User */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onOpenCommand}
+          aria-label="Open command search"
+          className="hidden items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-ink-3 shadow-card transition-colors hover:border-border-strong hover:text-ink-1 sm:inline-flex"
+        >
+          <Search className="h-3.5 w-3.5" />
+          <span className="pr-3">Search anything</span>
+          <kbd className="num rounded bg-surface px-1.5 py-0.5 text-[10px] text-ink-3">⌘K</kbd>
+        </button>
 
-      {/* Telemetry Pills */}
-      <div className="hidden items-center gap-2 lg:flex">
-        {/* ML Scorer / API Health */}
+        {/* Live Telemetry Pill */}
         <div
-          title={up ? "ML Scorer & API Online" : "Connecting to ML Scorer..."}
-          className="flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1 text-[11px] font-medium"
+          title={`ML Scorer ${up ? "Online" : "Connecting"} · RLS Active · Threat: ${t.label}`}
+          className="hidden items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-[11px] font-medium lg:flex"
         >
           <span className={clsx("h-1.5 w-1.5 rounded-full", up ? "bg-emerald" : "bg-warn")} />
-          <span className="text-ink-2">{up ? "ML Scorer" : "Connecting"}</span>
+          <span className="text-ink-2">{up ? "ML" : "..."}</span>
           {up && heartbeat.latencyMs !== null && <span className="num text-[10px] text-ink-3">{heartbeat.latencyMs}ms</span>}
-        </div>
-
-        {/* RLS Status */}
-        <div
-          title="PostgreSQL Row-Level Security & Read-Only SQL Guard Active"
-          className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-ink-2"
-        >
+          <span className="h-3 w-px bg-border" />
           <Lock className="h-3 w-3 text-emerald" />
-          <span>RLS Active</span>
+          <span className="font-semibold" style={{ color: t.hex }}>{t.label}</span>
         </div>
 
-        {/* Security Threat Level */}
-        <div
-          title={t.description}
-          className="flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1 text-[11px] font-semibold"
-          style={{ borderColor: `${t.hex}33`, color: t.hex }}
-        >
-          <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.hex }} />
-          <span>{t.label}</span>
-        </div>
-      </div>
-
-      {/* Action Buttons */}
-      <div className="flex items-center gap-2">
+        {/* AI Advisor Trigger */}
         <button
           onClick={onToggleChat}
           aria-pressed={chatOpen}
           className={clsx(
-            "btn-secondary text-xs",
-            chatOpen && "!border-emerald/50 !bg-emerald/10 !text-emerald"
+            "btn px-3.5 py-1.5 text-xs transition-all",
+            chatOpen
+              ? "bg-forest text-white dark:bg-emerald dark:text-void"
+              : "border border-border bg-card text-ink-1 hover:border-border-strong hover:bg-surface"
           )}
         >
-          <Sparkles className="h-3.5 w-3.5 text-emerald" />
+          <Sparkles className={clsx("h-3.5 w-3.5", chatOpen ? "text-mint dark:text-void" : "text-emerald")} />
           <span className="hidden sm:inline">AI Advisor</span>
         </button>
 
-        <button onClick={onAdd} className="btn-primary text-xs">
+        <button onClick={onAdd} className="btn-primary px-3.5 py-1.5 text-xs">
           <Plus className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Add Transaction</span>
+          <span className="hidden sm:inline">Add</span>
         </button>
-      </div>
 
-      {/* User Avatar Menu */}
-      <div ref={ref} className="relative ml-0.5">
+        {/* Mobile Theme Toggle */}
         <button
-          onClick={() => setMenu((m) => !m)}
-          aria-haspopup="menu"
-          aria-expanded={menu}
-          aria-label="Account menu"
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-card text-xs font-semibold text-ink-1 transition-colors hover:border-border-strong hover:bg-surface"
+          type="button"
+          onClick={toggleTheme}
+          aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-ink-2 md:hidden"
         >
-          {user.username.slice(0, 1).toUpperCase()}
+          {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
         </button>
 
-        <AnimatePresence>
-          {menu && (
-            <motion.div
-              role="menu"
-              initial={{ opacity: 0, y: -4, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -4, scale: 0.98 }}
-              transition={spring}
-              className="glass-elevated absolute right-0 mt-2 w-56 p-1.5"
-            >
-              <div className="border-b border-border px-2.5 py-2">
-                <p className="truncate text-xs font-semibold text-ink-1">{user.username}</p>
-                <p className="truncate text-[11px] text-ink-3">{user.email}</p>
-              </div>
-              <div className="pt-1">
-                <button
-                  role="menuitem"
-                  onClick={onLogout}
-                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-ink-2 transition-colors hover:bg-danger/10 hover:text-danger"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>Log out</span>
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* User Avatar Menu */}
+        <div ref={ref} className="relative ml-0.5">
+          <button
+            onClick={() => setMenu((m) => !m)}
+            aria-haspopup="menu"
+            aria-expanded={menu}
+            aria-label="Account menu"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-forest text-xs font-bold text-white transition-transform hover:scale-[1.03] dark:bg-surface dark:text-ink-1"
+          >
+            {user.username.slice(0, 1).toUpperCase()}
+          </button>
+
+          <AnimatePresence>
+            {menu && (
+              <motion.div
+                role="menu"
+                initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                transition={spring}
+                className="glass-elevated absolute right-0 mt-2 w-56 p-1.5"
+              >
+                <div className="border-b border-border px-3 py-2">
+                  <p className="truncate text-xs font-semibold text-ink-1">{user.username}</p>
+                  <p className="truncate text-[11px] text-ink-3">{user.email}</p>
+                </div>
+                <div className="pt-1 space-y-0.5">
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      toggleTheme();
+                      setMenu(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-ink-2 transition-colors hover:bg-surface hover:text-ink-1"
+                  >
+                    {theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+                    <span>{theme === "light" ? "Dark Mode" : "Light Mode"}</span>
+                  </button>
+                  <button
+                    role="menuitem"
+                    onClick={onLogout}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-ink-2 transition-colors hover:bg-danger/10 hover:text-danger"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>{isGuest ? "Exit Guest Demo" : "Log out"}</span>
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
     </header>
   );
