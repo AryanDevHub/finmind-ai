@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { CATEGORY_META } from "@/lib/categories";
 import { formatINR, formatWhen } from "@/lib/format";
-import { spring } from "@/lib/motion";
+import { drawerTransition } from "@/lib/motion";
 import type { ToolStep, Transaction } from "@/types";
 import { FraudGauge } from "./FraudGauge";
 import { ShapBars } from "./ShapBars";
@@ -65,7 +65,7 @@ export function InspectionDrawer({ target, onClose, onDeleteTransaction }: Props
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={spring}
+            transition={drawerTransition}
             className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-border bg-card shadow-modal sm:w-[420px]"
           >
             {/* Header */}

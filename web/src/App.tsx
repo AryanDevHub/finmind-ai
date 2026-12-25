@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AddTransactionPanel } from "@/components/AddTransactionPanel";
@@ -13,6 +13,7 @@ import { InspectionDrawer, type InspectionTarget } from "@/components/Inspection
 import { InsightsView } from "@/components/InsightsView";
 import { Logo } from "@/components/Logo";
 import { Sidebar } from "@/components/Sidebar";
+import { TaxCaView } from "@/components/TaxCaView";
 import { TopBar } from "@/components/TopBar";
 import { TransactionsView } from "@/components/TransactionsView";
 import { UpiPayModal } from "@/components/UpiPayModal";
@@ -147,6 +148,7 @@ function Shell({ user, isGuest = false }: { user: User; isGuest?: boolean }) {
               {route === "transactions" && <TransactionsView onInspect={inspectTx} />}
               {route === "budgets" && <BudgetView />}
               {route === "insights" && <InsightsView />}
+              {route === "ca" && <TaxCaView onOpenChat={openChat} />}
               {route === "data-engineering" && <DataEngineeringDashboard />}
             </motion.div>
           </AnimatePresence>
@@ -161,6 +163,7 @@ function Shell({ user, isGuest = false }: { user: User; isGuest?: boolean }) {
         onClose={closeChat}
         onToggleDock={toggleDock}
         onInspectSql={inspectSql}
+        transactions={txs ?? []}
       />
       <CommandPalette
         open={cmdOpen}
@@ -187,15 +190,18 @@ function Shell({ user, isGuest = false }: { user: User; isGuest?: boolean }) {
 
 export default function App() {
   const { state } = useAuth();
-  if (state.status === "loading") {
-    return (
+  const content =
+    state.status === "loading" ? (
       <div className="grid min-h-screen place-items-center bg-void">
         <motion.div animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.6, repeat: Infinity }}>
           <Logo />
         </motion.div>
       </div>
+    ) : state.status === "anon" ? (
+      <AuthScreen />
+    ) : (
+      <Shell user={state.user} isGuest={state.isGuest} />
     );
-  }
-  if (state.status === "anon") return <AuthScreen />;
-  return <Shell user={state.user} isGuest={state.isGuest} />;
+
+  return <MotionConfig reducedMotion="user">{content}</MotionConfig>;
 }

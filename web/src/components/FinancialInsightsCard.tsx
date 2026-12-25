@@ -128,7 +128,7 @@ export function FinancialInsightsCard({
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full border border-border/60 bg-void">
                       <div
-                        className="h-full rounded-full transition-all duration-300"
+                        className="h-full rounded-full transition-[width] duration-300 ease-[var(--ease-out)]"
                         style={{ width: `${pct}%`, backgroundColor: color }}
                       />
                     </div>

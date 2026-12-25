@@ -2,6 +2,7 @@
  * demoData.ts — Stateful in-memory demo store for "Login as Guest" mode.
  * Realistic Indian corporate professional spending + data-aware AI Advisor.
  */
+import { answerCaAdvisor, isCaOrTaxQuery } from "./caAdvisor";
 import type {
   AddTransactionResult,
   AnomalyReport,
@@ -502,6 +503,9 @@ function answerDemoChat(
   conns: BankConnection[]
 ): ChatResponse {
   const q = question.toLowerCase();
+  if (isCaOrTaxQuery(question)) {
+    return answerCaAdvisor(question, txs);
+  }
   const prevContext = history.slice(-4).map((m) => m.content.toLowerCase()).join(" ");
   const expenses = txs.filter((t) => t.transaction_type === "expense");
   const incomes = txs.filter((t) => t.transaction_type === "income");
@@ -540,16 +544,20 @@ function answerDemoChat(
 
     return {
       reply:
-        `Based on your live finances (**₹${totalIn.toLocaleString("en-IN")}** income, **₹${totalOut.toLocaleString("en-IN")}** outflow, **₹${net.toLocaleString("en-IN")}** monthly surplus at **${savingsPct}%** savings rate), here is a realistic plan for **${destination}**:\n\n` +
-        `• **Estimated Budget:** **₹${estCost.toLocaleString("en-IN")}**` +
+        `### ${destination} · Financial Feasibility Brief\n\n` +
+        `| Metric | Value |\n| :--- | ---: |\n` +
+        `| Estimated Trip Budget | **₹${estCost.toLocaleString("en-IN")}** |\n` +
+        `| Monthly Net Surplus | **₹${net.toLocaleString("en-IN")}** (${savingsPct}% savings rate) |\n` +
+        `| Timeline at Current Pace | **${monthsNeeded} months** |\n` +
+        (flaggedTotal > 0 ? `| Fast-Track (Post-Dispute) | **${monthsIfRecovered} months** |\n` : "") +
+        `\n**Action Plan:**\n` +
         (isEurope
-          ? ` (Flights ₹58,000 · Stays ₹63,000 · Rail/Food/Passes ₹54,000 · Schengen Visa & Insurance ₹14,000 · Buffer ₹${(estCost - 189000).toLocaleString("en-IN")})`
+          ? `- **Cost Split:** Flights ₹58,000 · Stays ₹63,000 · Rail/Food/Passes ₹54,000 · Visa & Insurance ₹14,000 · Buffer ₹${(estCost - 189000).toLocaleString("en-IN")}\n`
           : "") +
-        `\n• **Timeline at Current Pace:** **${monthsNeeded} months** of your **₹${net.toLocaleString("en-IN")}/mo** surplus.` +
         (flaggedTotal > 0
-          ? `\n• **Fast-Track Action:** Dispute the **₹${flaggedTotal.toLocaleString("en-IN")}** flagged card probe first — recovering it plus trimming Shopping (**₹${(byCat.get("Shopping")?.total ?? 0).toLocaleString("en-IN")}**) cuts your timeline to **${monthsIfRecovered} months**.`
+          ? `- **Priority Recovery:** Dispute the **₹${flaggedTotal.toLocaleString("en-IN")}** flagged card probe and trim Shopping (**₹${(byCat.get("Shopping")?.total ?? 0).toLocaleString("en-IN")}**).\n`
           : "") +
-        `\n• **Recommendation:** Keep **₹28,000** rent + **₹5,370** Food steady, park **₹45,000/mo** into a liquid fund, and book flights 6 weeks ahead.`,
+        `- **Execution:** Park **₹45,000/mo** in a liquid fund and lock flights 6 weeks out.`,
       tool_trace: [
         {
           tool: "run_sql_query",
@@ -575,12 +583,14 @@ function answerDemoChat(
     const activeNames = conns.filter((c) => c.status === "ACTIVE").map((c) => c.fip_name).join(", ");
     return {
       reply:
-        `Your current net balance is **₹${net.toLocaleString("en-IN")}** across **${conns.length} active accounts** (${activeNames || "Linked Accounts"}):\n` +
-        `• **Total Inflow:** **₹${totalIn.toLocaleString("en-IN")}**\n` +
-        `• **Total Outflow:** **₹${totalOut.toLocaleString("en-IN")}** (**${savingsPct}%** saved)\n` +
+        `### Live Account & Liquidity Snapshot\n\n` +
+        `| Metric | Amount | Details |\n| :--- | ---: | :--- |\n` +
+        `| **Net Balance** | **₹${net.toLocaleString("en-IN")}** | ${conns.length} accounts (${activeNames || "Linked"}) |\n` +
+        `| Total Inflow | ₹${totalIn.toLocaleString("en-IN")} | ${incomes.length} credit(s) |\n` +
+        `| Total Outflow | ₹${totalOut.toLocaleString("en-IN")} | ${savingsPct}% savings rate |\n` +
         (flaggedTotal > 0
-          ? `• **Pending Dispute:** **₹${flaggedTotal.toLocaleString("en-IN")}** is tied up in **${flagged.length} critical alert** (if reversed, effective balance rises to **₹${(net + flaggedTotal).toLocaleString("en-IN")}**).`
-          : "• **Security:** All accounts clear."),
+          ? `| **Pending Dispute** | **₹${flaggedTotal.toLocaleString("en-IN")}** | ${flagged.length} critical alert (effective balance: ₹${(net + flaggedTotal).toLocaleString("en-IN")}) |\n`
+          : `| Security Status | Clear | 0 critical alerts |\n`),
       tool_trace: [
         {
           tool: "run_sql_query",

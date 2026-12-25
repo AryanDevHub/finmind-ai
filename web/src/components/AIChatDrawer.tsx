@@ -5,34 +5,168 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 
 import { useTypewriter } from "@/hooks/useTypewriter";
 import { api, ApiError } from "@/lib/api";
-import { spring } from "@/lib/motion";
-import type { ChatMessage, ChatResponse, ToolStep } from "@/types";
+import { answerCaAdvisor, isCaOrTaxQuery } from "@/lib/caAdvisor";
+import { drawerTransition } from "@/lib/motion";
+import type { ChatMessage, ChatResponse, ToolStep, Transaction } from "@/types";
 import { ToolCallCard } from "./ToolCallCard";
 
 const SUGGESTIONS = [
+  "Compare Old vs New tax regime",
+  "Audit my Form 16 & AIS",
+  "How can I save more tax under 80C?",
   "Analyze my cash flow",
-  "Any fraud risks this week?",
-  "Where can I save ₹5,000?",
-  "Find my recurring charges",
   "How much did I spend on Food last month?",
 ];
 
 let seq = 0;
 const uid = () => `m${Date.now()}-${seq++}`;
 
-/** **bold** → <strong>; everything else stays plain text. */
+/** **bold** and `code` -> styled inline elements; everything else stays plain text. */
 function inline(text: string): ReactNode[] {
   return text
-    .split(/(\*\*[^*]+\*\*)/g)
-    .map((p, i) =>
-      p.startsWith("**") && p.endsWith("**") ? (
-        <strong key={i} className="font-semibold text-current">
-          {p.slice(2, -2)}
-        </strong>
-      ) : (
-        <span key={i}>{p}</span>
-      )
+    .split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
+    .map((p, i) => {
+      if (p.startsWith("**") && p.endsWith("**")) {
+        return (
+          <strong key={i} className="font-semibold text-ink-1">
+            {p.slice(2, -2)}
+          </strong>
+        );
+      }
+      if (p.startsWith("`") && p.endsWith("`")) {
+        return (
+          <code
+            key={i}
+            className="num rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] font-medium text-emerald"
+          >
+            {p.slice(1, -1)}
+          </code>
+        );
+      }
+      return <span key={i}>{p}</span>;
+    });
+}
+
+/** Executive Markdown block renderer: headings, clean tabular-nums tables, citations, and lists (never raw HTML). */
+function RichMarkdown({ text }: { text: string }) {
+  const lines = text.split("\n");
+  const blocks: ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    // Markdown Table
+    if (trimmed.startsWith("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1] ?? "")) {
+      const parseCells = (row: string) =>
+        row
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+
+      const headers = parseCells(trimmed);
+      i += 2; // skip header + separator
+      const rows: string[][] = [];
+      while (i < lines.length && (lines[i] ?? "").trim().startsWith("|")) {
+        rows.push(parseCells(lines[i]!));
+        i++;
+      }
+
+      blocks.push(
+        <div key={`tbl-${i}`} className="my-2 overflow-x-auto rounded-xl border border-border bg-card">
+          <table className="w-full border-collapse text-left text-[11px]">
+            <thead>
+              <tr className="border-b border-border bg-surface/80 text-[10px] font-semibold uppercase tracking-wider text-ink-3">
+                {headers.map((h, idx) => (
+                  <th key={idx} className="px-2.5 py-1.5">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/70">
+              {rows.map((r, rIdx) => (
+                <tr key={rIdx} className="hover:bg-surface/40">
+                  {r.map((cell, cIdx) => (
+                    <td key={cIdx} className={clsx("px-2.5 py-1.5 text-ink-2", cIdx > 0 && "num")}>
+                      {inline(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    // Heading ###
+    if (trimmed.startsWith("### ")) {
+      blocks.push(
+        <h4 key={`h-${i}`} className="mt-1.5 mb-1 text-[12px] font-bold tracking-tight text-ink-1 first:mt-0">
+          {inline(trimmed.slice(4))}
+        </h4>
+      );
+      i++;
+      continue;
+    }
+
+    // Blockquote / Citation >
+    if (trimmed.startsWith("> ")) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && (lines[i] ?? "").trim().startsWith("> ")) {
+        quoteLines.push((lines[i] ?? "").trim().slice(2));
+        i++;
+      }
+      blocks.push(
+        <blockquote
+          key={`q-${i}`}
+          className="my-1.5 rounded-r-xl border-l-2 border-emerald bg-card/70 px-3 py-1.5 text-[11px] text-ink-2"
+        >
+          {quoteLines.map((ql, idx) => (
+            <p key={idx}>{inline(ql)}</p>
+          ))}
+        </blockquote>
+      );
+      continue;
+    }
+
+    // Bullet list
+    if (/^[-•*]\s+/.test(trimmed)) {
+      const listItems: string[] = [];
+      while (i < lines.length && /^[-•*]\s+/.test((lines[i] ?? "").trim())) {
+        listItems.push((lines[i] ?? "").trim().replace(/^[-•*]\s+/, ""));
+        i++;
+      }
+      blocks.push(
+        <ul key={`ul-${i}`} className="my-1 space-y-1 pl-3.5 text-xs text-ink-2 list-disc marker:text-emerald">
+          {listItems.map((li, idx) => (
+            <li key={idx}>{inline(li)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    // Plain paragraph
+    blocks.push(
+      <p key={`p-${i}`} className="text-xs leading-relaxed text-ink-1">
+        {inline(line)}
+      </p>
     );
+    i++;
+  }
+
+  return <div className="space-y-1.5">{blocks}</div>;
 }
 
 function Thinking() {
@@ -88,13 +222,13 @@ function AssistantMessage({
         {ready && (
           <div
             className={clsx(
-              "max-w-[92%] whitespace-pre-wrap rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-xs leading-relaxed",
+              "max-w-[95%] rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-xs leading-relaxed",
               msg.error
                 ? "border-danger/30 bg-danger/10 text-danger"
                 : "border-border bg-surface text-ink-1"
             )}
           >
-            {inline(shown)}
+            <RichMarkdown text={shown} />
             {!done && <span aria-hidden className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] bg-emerald animate-pulse" />}
           </div>
         )}
@@ -109,10 +243,11 @@ interface Props {
   onClose: () => void;
   onToggleDock: () => void;
   onInspectSql?: (step: ToolStep) => void;
+  transactions?: Transaction[];
 }
 
 /** Instagram-DM-inspired sleek AI Financial Advisor Drawer with SQL Guard traces. */
-export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql }: Props) {
+export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql, transactions: txs = [] }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -160,11 +295,13 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
     setSending(true);
 
     try {
-      const res = await api<ChatResponse>("/chat", {
-        method: "POST",
-        json: { message: q, chat_history: history },
-        timeoutMs: 60_000,
-      });
+      const res = isCaOrTaxQuery(q)
+        ? answerCaAdvisor(q, txs)
+        : await api<ChatResponse>("/chat", {
+            method: "POST",
+            json: { message: q, chat_history: history },
+            timeoutMs: 60_000,
+          });
       setMessages((ms) =>
         ms.map((m) =>
           m.id === pendingId
@@ -221,7 +358,7 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={spring}
+            transition={drawerTransition}
             className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-card shadow-modal sm:w-[420px]"
           >
             {/* Header */}
@@ -344,7 +481,7 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
                   onClick={() => void send(input)}
                   disabled={sending || !input.trim()}
                   aria-label="Send message"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-mint text-forest transition-all hover:bg-mint-hover disabled:opacity-35"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-mint text-forest transition-[background-color,opacity,transform] duration-[160ms] ease-[var(--ease-out)] hover:bg-mint-hover active:scale-[0.97] disabled:opacity-35"
                 >
                   <ArrowUp className="h-3.5 w-3.5" />
                 </button>

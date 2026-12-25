@@ -249,7 +249,7 @@ export function BankConnectCard({ connections, isLoading, onRefresh }: Props) {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.96 }}
                     transition={spring}
-                    className="group relative flex flex-col justify-between gap-4 rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 transition-all hover:border-white/[0.14] hover:bg-white/[0.035] sm:flex-row sm:items-center"
+                    className="group relative flex flex-col justify-between gap-4 rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 transition-[border-color,background-color] duration-150 ease-[var(--ease-out)] hover:border-white/[0.14] hover:bg-white/[0.035] sm:flex-row sm:items-center"
                   >
                     {/* Bank Info */}
                     <div className="flex items-center gap-3.5 min-w-0">

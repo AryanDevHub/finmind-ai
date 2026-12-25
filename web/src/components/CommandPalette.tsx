@@ -1,11 +1,9 @@
 import clsx from "clsx";
-import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, Building2, LayoutDashboard, LineChart, PiggyBank, Plus, Receipt, Search, Sparkles, X } from "lucide-react";
+import { ArrowRight, Building2, LayoutDashboard, LineChart, PiggyBank, Plus, Receipt, Scale, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Route } from "@/hooks/useHashRoute";
 import { formatINR } from "@/lib/format";
-import { spring } from "@/lib/motion";
 import type { Transaction } from "@/types";
 
 interface Props {
@@ -34,6 +32,7 @@ const NAV_COMMANDS: { id: Route; label: string; icon: typeof LayoutDashboard }[]
   { id: "transactions", label: "Go to Transactions", icon: Receipt },
   { id: "budgets", label: "Go to Budgets", icon: PiggyBank },
   { id: "insights", label: "Go to Analytics", icon: LineChart },
+  { id: "ca", label: "Go to AI CA & Tax", icon: Scale },
 ];
 
 /** ⌘K Command Palette for instant navigation, actions, and transaction inspection. */
@@ -110,27 +109,20 @@ export function CommandPalette({ open, onClose, onNavigate, onAdd, onToggleChat,
     return () => window.removeEventListener("keydown", onKey);
   }, [open, items, activeIndex, onClose]);
 
+  if (!open) return null;
+
   return (
-    <AnimatePresence>
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]">
-          <motion.div
-            className="absolute inset-0 bg-void/80 backdrop-blur-sm"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-          />
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Command palette"
-            initial={{ opacity: 0, y: -8, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.98 }}
-            transition={spring}
-            className="glass-elevated relative w-full max-w-lg overflow-hidden bg-card"
-          >
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]">
+      <div
+        className="absolute inset-0 bg-void/80 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
+        className="glass-elevated relative w-full max-w-lg overflow-hidden bg-card"
+      >
             <div className="flex items-center gap-2.5 border-b border-border px-3.5 py-3">
               <Search className="h-4 w-4 shrink-0 text-ink-3" />
               <input
@@ -194,9 +186,7 @@ export function CommandPalette({ open, onClose, onNavigate, onAdd, onToggleChat,
               <span>↑↓ Navigate · ↵ Execute · Esc Close</span>
               <span className="num">⌘K</span>
             </div>
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
+      </div>
+    </div>
   );
 }

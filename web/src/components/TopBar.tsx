@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Route } from "@/hooks/useHashRoute";
 import type { Heartbeat } from "@/hooks/useHeartbeat";
-import { spring } from "@/lib/motion";
+import { popoverTransition } from "@/lib/motion";
 import { THREAT_STYLE } from "@/lib/risk";
 import { useTheme } from "@/lib/theme";
 import type { ThreatLevel, User } from "@/types";
@@ -104,7 +104,7 @@ export function TopBar({
           onClick={onToggleChat}
           aria-pressed={chatOpen}
           className={clsx(
-            "btn px-3.5 py-1.5 text-xs transition-all",
+            "btn px-3.5 py-1.5 text-xs",
             chatOpen
               ? "bg-forest text-white dark:bg-emerald dark:text-void"
               : "border border-border bg-card text-ink-1 hover:border-border-strong hover:bg-surface"
@@ -136,7 +136,7 @@ export function TopBar({
             aria-haspopup="menu"
             aria-expanded={menu}
             aria-label="Account menu"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-forest text-xs font-bold text-white transition-transform hover:scale-[1.03] dark:bg-surface dark:text-ink-1"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-forest text-xs font-bold text-white transition-transform duration-[160ms] ease-[var(--ease-out)] hover:scale-[1.03] active:scale-[0.97] dark:bg-surface dark:text-ink-1"
           >
             {user.username.slice(0, 1).toUpperCase()}
           </button>
@@ -145,11 +145,11 @@ export function TopBar({
             {menu && (
               <motion.div
                 role="menu"
-                initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                initial={{ opacity: 0, y: -4, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                transition={spring}
-                className="glass-elevated absolute right-0 mt-2 w-56 p-1.5"
+                exit={{ opacity: 0, y: -4, scale: 0.95 }}
+                transition={popoverTransition}
+                className="glass-elevated origin-top-right absolute right-0 mt-2 w-56 p-1.5"
               >
                 <div className="border-b border-border px-3 py-2">
                   <p className="truncate text-xs font-semibold text-ink-1">{user.username}</p>

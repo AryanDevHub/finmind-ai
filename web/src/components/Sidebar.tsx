@@ -8,6 +8,7 @@ import {
   Moon,
   PiggyBank,
   Receipt,
+  Scale,
   Sun,
   type LucideIcon,
 } from "lucide-react";
@@ -21,6 +22,7 @@ export const NAV: { id: Route; label: string; shortLabel: string; icon: LucideIc
   { id: "transactions", label: "Activity", shortLabel: "Activity", icon: Receipt },
   { id: "budgets", label: "Budgets", shortLabel: "Budgets", icon: PiggyBank },
   { id: "insights", label: "Analytics", shortLabel: "Analytics", icon: LineChart },
+  { id: "ca", label: "AI CA & Tax", shortLabel: "Tax/CA", icon: Scale },
   { id: "bank", label: "Bank Sync", shortLabel: "Bank", icon: Building2 },
   { id: "data-engineering", label: "Data Ops", shortLabel: "Data Ops", icon: Database },
 ];
@@ -60,14 +62,14 @@ export function Sidebar({ route, onNavigate }: Props) {
             aria-label="Light mode"
             aria-pressed={theme === "light"}
             className={clsx(
-              "group relative flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-150",
+              "group relative flex h-9 w-9 items-center justify-center rounded-full transition-[background-color,color,transform] duration-[160ms] ease-[var(--ease-out)] active:scale-[0.97]",
               theme === "light" ? "bg-mint text-forest shadow-sm" : "text-ink-3 hover:bg-surface hover:text-ink-1"
             )}
           >
             <Sun className="h-4 w-4" />
             <span
               role="tooltip"
-              className="pointer-events-none absolute left-full ml-3 whitespace-nowrap rounded-lg border border-border bg-forest px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-card transition-all duration-150 -translate-x-1 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 dark:bg-card dark:text-ink-1"
+              className="pointer-events-none absolute left-full ml-3 origin-left scale-95 whitespace-nowrap rounded-lg border border-border bg-forest px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-card transition-[transform,opacity] duration-150 ease-[var(--ease-out)] -translate-x-1 group-hover:translate-x-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:scale-100 group-focus-visible:opacity-100 dark:bg-card dark:text-ink-1"
             >
               Light mode
             </span>
@@ -78,14 +80,14 @@ export function Sidebar({ route, onNavigate }: Props) {
             aria-label="Dark mode"
             aria-pressed={theme === "dark"}
             className={clsx(
-              "group relative flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-150",
+              "group relative flex h-9 w-9 items-center justify-center rounded-full transition-[background-color,color,transform] duration-[160ms] ease-[var(--ease-out)] active:scale-[0.97]",
               theme === "dark" ? "bg-mint text-forest shadow-sm" : "text-ink-3 hover:bg-surface hover:text-ink-1"
             )}
           >
             <Moon className="h-4 w-4" />
             <span
               role="tooltip"
-              className="pointer-events-none absolute left-full ml-3 whitespace-nowrap rounded-lg border border-border bg-forest px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-card transition-all duration-150 -translate-x-1 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 dark:bg-card dark:text-ink-1"
+              className="pointer-events-none absolute left-full ml-3 origin-left scale-95 whitespace-nowrap rounded-lg border border-border bg-forest px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-card transition-[transform,opacity] duration-150 ease-[var(--ease-out)] -translate-x-1 group-hover:translate-x-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:scale-100 group-focus-visible:opacity-100 dark:bg-card dark:text-ink-1"
             >
               Dark mode
             </span>
@@ -104,7 +106,7 @@ export function Sidebar({ route, onNavigate }: Props) {
                 aria-current={active ? "page" : undefined}
                 aria-label={label}
                 className={clsx(
-                  "group relative flex h-10 w-10 items-center justify-center rounded-full transition-colors duration-150",
+                  "group relative flex h-10 w-10 items-center justify-center rounded-full transition-[color,background-color,transform] duration-[160ms] ease-[var(--ease-out)] active:scale-[0.97]",
                   active ? "text-forest" : "text-ink-3 hover:bg-surface hover:text-ink-1"
                 )}
               >
@@ -119,7 +121,7 @@ export function Sidebar({ route, onNavigate }: Props) {
                 {/* Hover / Focus Name Tooltip */}
                 <span
                   role="tooltip"
-                  className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-lg border border-border bg-forest px-2.5 py-1 text-[11px] font-semibold tracking-wide text-white opacity-0 shadow-cardHover transition-all duration-150 -translate-x-1 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 dark:bg-card dark:text-ink-1"
+                  className="pointer-events-none absolute left-full z-50 ml-3 origin-left scale-95 whitespace-nowrap rounded-lg border border-border bg-forest px-2.5 py-1 text-[11px] font-semibold tracking-wide text-white opacity-0 shadow-cardHover transition-[transform,opacity] duration-150 ease-[var(--ease-out)] -translate-x-1 group-hover:translate-x-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:scale-100 group-focus-visible:opacity-100 dark:bg-card dark:text-ink-1"
                 >
                   {label}
                 </span>
@@ -132,7 +134,7 @@ export function Sidebar({ route, onNavigate }: Props) {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Primary Mobile"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-border bg-card/95 px-1 pb-[max(env(safe-area-inset-bottom),0.4rem)] pt-2 backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t border-border bg-card/95 px-1 pb-[max(env(safe-area-inset-bottom),0.4rem)] pt-2 backdrop-blur-md md:hidden"
       >
         {NAV.map(({ id, shortLabel, icon: Icon }) => {
           const active = route === id;
