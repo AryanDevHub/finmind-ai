@@ -25,10 +25,13 @@ def pandas_to_bronze_df(
             work[field.name] = None
     work = work[[f.name for f in RAW_TRANSACTION_SCHEMA.fields]]
 
-    # Coerce types safely for Spark Arrow/createDataFrame conversion
+    # Coerce types safely for Spark Arrow/createDataFrame conversion (pandas 2.x & 3.x safe)
     for str_col in ("id", "pseudonymous_user_id", "merchant", "currency", "category", "transaction_type", "occurred_at", "created_at", "risk_level", "source"):
-        work[str_col] = work[str_col].where(work[str_col].notna(), None)
-        work[str_col] = work[str_col].map(lambda v: None if v is None else str(v))
+        work[str_col] = pd.Series(
+            [None if pd.isna(v) else str(v) for v in work[str_col].tolist()],
+            index=work.index,
+            dtype=object,
+        )
     for num_col in ("amount", "fraud_score"):
         work[num_col] = pd.to_numeric(work[num_col], errors="coerce")
     work["is_flagged"] = work["is_flagged"].map(lambda v: None if pd.isna(v) else bool(v))
