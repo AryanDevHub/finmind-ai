@@ -8,6 +8,7 @@ import { formatINR, formatWhen } from "@/lib/format";
 import { drawerTransition } from "@/lib/motion";
 import type { ToolStep, Transaction } from "@/types";
 import { FraudGauge } from "./FraudGauge";
+import { RiskFeedbackPanel } from "./RiskFeedbackPanel";
 import { ShapBars } from "./ShapBars";
 import { highlightSql, previewJson } from "./ToolCallCard";
 import { RiskBadge } from "./ui/RiskBadge";
@@ -192,6 +193,12 @@ function TransactionInspectionBody({
               <ShapBars factors={tx.fraud_factors ?? []} />
             </div>
           </div>
+
+          <RiskFeedbackPanel
+            transactionId={tx.id}
+            modelVersion={tx.model_version}
+            riskLevel={tx.risk_level}
+          />
 
           {tx.is_anomaly && (
             <div className="flex items-center gap-2 rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">

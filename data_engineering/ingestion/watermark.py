@@ -18,6 +18,16 @@ class WatermarkState(BaseModel):
     last_batch_id: str | None = None
     updated_at: datetime
 
+    def is_strictly_after(self, occurred_at: datetime, record_id: str) -> bool:
+        """Compound watermark comparator handling identical timestamps without omission."""
+        if self.last_occurred_at is None:
+            return True
+        if occurred_at > self.last_occurred_at:
+            return True
+        if occurred_at == self.last_occurred_at and (self.last_id is None or record_id > self.last_id):
+            return True
+        return False
+
 
 class BatchRecord(BaseModel):
     batch_id: str
@@ -58,7 +68,11 @@ class WatermarkStore:
         last_id: str,
         batch_id: str,
     ) -> WatermarkState:
-        """Advance watermark ONLY after durable downstream processing succeeds."""
+        """Advance watermark monotonically ONLY after durable downstream processing succeeds."""
+        current = self.get_watermark(source_name)
+        if current is not None and not current.is_strictly_after(last_occurred_at, last_id):
+            # Never regress watermark during replay or historical backfill
+            return current
         state = WatermarkState(
             source_name=source_name,
             last_occurred_at=last_occurred_at,

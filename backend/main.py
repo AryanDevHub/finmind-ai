@@ -8,10 +8,12 @@ import logging
 import re
 import secrets
 import sys
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, AsyncIterator
+from urllib.parse import urlparse
 
 # Ensure immediate line-buffered logging for cloud environments (Render)
 if hasattr(sys.stdout, "reconfigure"):
@@ -35,12 +37,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend import analytics, auth, embeddings
 from backend.aa_client import AAGatewayClient, verify_webhook_signature
 from backend.alerts import CTL_PREFIX, RECENT_PREFIX, AlertHub, alert_payload, factor_label as _factor_label, publish_alert
-from backend.auth import CurrentUser, get_current_user, get_redis
+from backend.audit import record_audit
+from backend.auth import CurrentUser, get_current_user, get_redis, verify_csrf_origin
 from backend.celery_app import celery_app
 from backend.chatbot import GroqLLM, run_agent
 from backend.database import BankConnection, Budget, Transaction, User, dispose_engine, get_session, ping, spent_subquery
+from backend.agent.api import router as agent_router
 from backend.de_router import router as de_router
+from backend.documents.router import router as docs_router
+from backend.financial.planning.router import router as planning_router
+from backend.risk_router import router as risk_router
+from backend.financial.router import router as financial_router
 from backend.encryption import encrypt
+from backend.logging_util import configure_structured_logging, request_id_var, sanitize_request_id
 from backend.schemas import (
     AnomalyOut, AnomalyReport, BudgetOut, BudgetSet, Category, ChatRequest, ChatResponse, RiskFactorOut, RiskPreview,
     Token, ToolTraceOut, TransactionAddResponse, TransactionCreate, TransactionOut, UserOut, UserRegister,
@@ -110,30 +119,110 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 _settings = get_settings()
+configure_structured_logging()
 app = FastAPI(
-    title="FinMind AI", version="3.1.0", lifespan=lifespan,
+    title="FinMind AI", version="3.2.0", lifespan=lifespan,
     docs_url=None if _settings.environment == "prod" else "/docs",
     redoc_url=None, openapi_url=None if _settings.environment == "prod" else "/openapi.json",
 )
 app.include_router(de_router)
+app.include_router(agent_router)
+app.include_router(docs_router)
+app.include_router(financial_router)
+app.include_router(planning_router)
+app.include_router(risk_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_settings.cors_origin_list,       # explicit whitelist; empty => no cross-origin access
     allow_credentials=True,                          # required for the refresh cookie
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    expose_headers=["X-Request-ID"],
 )
+
+
+def _error_code_for_status(code: int) -> str:
+    return {
+        400: "bad_request",
+        401: "unauthorized",
+        403: "forbidden",
+        404: "not_found",
+        409: "conflict",
+        422: "validation_error",
+        429: "rate_limited",
+        502: "upstream_error",
+        503: "service_unavailable",
+    }.get(code, "http_error")
+
+
+def _cors_headers_for(request: Request) -> dict[str, str]:
+    origin = request.headers.get("origin") or ""
+    if origin in _settings.cors_origin_list:
+        return {"Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true"}
+    return {}
+
+
+@app.middleware("http")
+async def security_and_request_id_middleware(request: Request, call_next: Any) -> Response:
+    req_id = sanitize_request_id(request.headers.get("X-Request-ID")) or uuid.uuid4().hex
+    token = request_id_var.set(req_id)
+    started = time.perf_counter()
+    try:
+        response: Response = await call_next(request)
+    finally:
+        latency_ms = round((time.perf_counter() - started) * 1000, 2)
+        request_id_var.reset(token)
+
+    response.headers["X-Request-ID"] = req_id
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Cache-Control", "no-store")
+    if _settings.environment == "prod" and _settings.cookie_secure:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
+    log.info(
+        "http_request",
+        extra={
+            "method": request.method,
+            "path": request.url.path,
+            "status": response.status_code,
+            "latency_ms": latency_ms,
+        },
+    )
+    return response
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    req_id = request_id_var.get("-")
+    headers = {**(exc.headers or {}), **_cors_headers_for(request), "X-Request-ID": req_id}
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "detail": exc.detail,
+            "error_code": _error_code_for_status(exc.status_code),
+            "request_id": req_id,
+        },
+        headers=headers,
+    )
 
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    req_id = request_id_var.get("-")
     log.exception("unhandled error on %s %s", request.method, request.url.path)  # details go to logs, never to the client
-    origin = request.headers.get("origin") or ""
-    headers: dict[str, str] = {}
-    if origin in _settings.cors_origin_list:
-        headers["Access-Control-Allow-Origin"] = origin
-        headers["Access-Control-Allow-Credentials"] = "true"
-    return JSONResponse(status_code=500, content={"detail": "Internal server error"}, headers=headers)
+    headers = {**_cors_headers_for(request), "X-Request-ID": req_id}
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "Internal server error",
+            "error_code": "internal_error",
+            "request_id": req_id,
+        },
+        headers=headers,
+    )
 
 
 # ───────────────────────────── Helpers ───────────────────────────────────
@@ -255,7 +344,7 @@ async def login(
         await redis.delete(limiter_key)
     except RedisError:
         pass
-    access, ttl = auth.create_access_token(user.id)
+    access, ttl = auth.create_access_token(user.id, role=getattr(user, "role", "user"))
     raw_refresh = await auth.issue_refresh_token(session, user.id)
     await session.commit()
     auth.set_refresh_cookie(response, raw_refresh)
@@ -264,27 +353,36 @@ async def login(
 
 @app.post("/auth/refresh", response_model=Token)
 async def refresh(
+    request: Request,
     response: Response, session: SessionDep,
     refresh_token: Annotated[str | None, Cookie()] = None,
 ) -> Token:
+    verify_csrf_origin(request)
     if not refresh_token:
         raise auth.credentials_error("Missing refresh token")
     user_id, new_raw = await auth.rotate_refresh_token(session, refresh_token)
-    access, ttl = auth.create_access_token(user_id)
+    user_row = await session.get(User, user_id)
+    if user_row is None or not user_row.is_active:
+        raise auth.credentials_error("Account inactive")
+    access, ttl = auth.create_access_token(user_id, role=getattr(user_row, "role", "user"))
     auth.set_refresh_cookie(response, new_raw)
     return Token(access_token=access, expires_in=ttl)
 
 
 @app.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(
+    request: Request,
     response: Response, session: SessionDep, redis: RedisDep,
     token: Annotated[str | None, Depends(auth.oauth2_optional)] = None,
     refresh_token: Annotated[str | None, Cookie()] = None,
 ) -> None:
     """Works even with an expired access token: the refresh family is always revoked."""
+    verify_csrf_origin(request)
+    actor_id: uuid.UUID | None = None
     if token:
         try:
             cu = auth.decode_access_token(token)
+            actor_id = cu.id
             await auth.revoke_access_token(redis, cu)
             await redis.publish(f"{CTL_PREFIX}{cu.id}", "close")  # every API worker closes this user's live-alert sockets
         except HTTPException:
@@ -293,6 +391,8 @@ async def logout(
             pass  # session store unavailable: refresh family revocation in Postgres handles it
     await auth.revoke_refresh_by_raw(session, refresh_token)
     await session.commit()
+    if actor_id is not None:
+        await record_audit(session, action="auth.logout", resource_type="session", outcome="succeeded", actor_user_id=actor_id)
     auth.clear_refresh_cookie(response)
 
 
@@ -595,6 +695,7 @@ async def connect_bank(
         "consent_id": consent_data["consent_id"],
         "redirect_url": consent_data["redirect_url"],
         "status": "PENDING",
+        "sandbox": get_settings().aa_base_url.startswith("https://sandbox."),
     }
 
 
@@ -672,20 +773,30 @@ async def revoke_bank_connection(
 
     conn.status = "REVOKED"
     await session.commit()
+    await record_audit(
+        session,
+        action="bank.revoke",
+        resource_type="bank_connection",
+        resource_id=str(connection_id),
+        outcome="succeeded",
+        actor_user_id=user.id,
+    )
 
 
 def _event_too_old(event: dict[str, Any]) -> bool:
-    """Replay protection: if the gateway stamps the event, reject anything older than WEBHOOK_MAX_AGE_SECONDS."""
+    """Replay protection: reject stale (>300s) or far-future (>60s) events. Fail CLOSED in prod when missing/invalid."""
     raw = event.get("timestamp") or event.get("eventTime")
+    strict = get_settings().environment == "prod"
     if not raw:
-        return False
+        return strict
     try:
         ts = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
     except ValueError:
-        return False
+        return True
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - ts).total_seconds() > WEBHOOK_MAX_AGE_SECONDS
+    age = (datetime.now(timezone.utc) - ts).total_seconds()
+    return age > WEBHOOK_MAX_AGE_SECONDS or age < -60
 
 
 @app.post("/api/webhooks/account-aggregator", status_code=status.HTTP_200_OK)
@@ -804,6 +915,14 @@ async def ws_ticket(redis: RedisDep, user: UserDep) -> dict[str, str]:
 
 @app.websocket("/ws/alerts")
 async def ws_alerts(ws: WebSocket, ticket: Annotated[str, Query(min_length=20, max_length=100)]) -> None:
+    origin = ws.headers.get("origin")
+    if origin:
+        clean = origin.strip().rstrip("/")
+        req_host = ws.headers.get("host", "").split(":")[0].lower()
+        origin_host = (urlparse(clean).hostname or "").lower()
+        if clean not in get_settings().cors_origin_list and (not origin_host or origin_host != req_host):
+            await ws.close(code=4403)
+            return
     st = ws.app.state
     try:
         uid = await st.redis.getdel(f"ws_ticket:{ticket}")  # atomic: a ticket works exactly once
@@ -837,6 +956,14 @@ async def reset_account(request: Request, session: SessionDep, user: UserDep) ->
     await session.execute(delete(Transaction).where(Transaction.user_id == user.id))
     await session.execute(update(Budget).where(Budget.user_id == user.id).values(spent_amount=0))
     await session.commit()
+    await record_audit(
+        session,
+        action="account.reset",
+        resource_type="user",
+        resource_id=str(user.id),
+        outcome="succeeded",
+        actor_user_id=user.id,
+    )
     try:
         await request.app.state.velocity.clear(user.id)
         await request.app.state.redis.delete(f"{RECENT_PREFIX}{user.id}")

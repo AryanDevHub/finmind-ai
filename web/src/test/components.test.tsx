@@ -13,6 +13,7 @@ import { ShapBars } from "@/components/ShapBars";
 import { highlightSql, previewJson, ToolCallCard } from "@/components/ToolCallCard";
 import { TransactionRow } from "@/components/TransactionRow";
 import { ToastProvider } from "@/components/ui/Toast";
+import * as agentApiModule from "@/lib/agentApi";
 import * as apiModule from "@/lib/api";
 import { AuthProvider } from "@/lib/auth";
 import type { ToolStep } from "@/types";
@@ -106,24 +107,64 @@ describe("ToolCallCard", () => {
 });
 
 describe("AIChatDrawer", () => {
-  it("runs a question through the agent and renders tool cards before the answer", async () => {
-    const spy = vi.spyOn(apiModule, "api").mockResolvedValue({
+  it("runs a question through the unified SSE agent and renders tool cards before the answer", async () => {
+    const spy = vi.spyOn(agentApiModule, "streamUnifiedAgent").mockResolvedValue({
+      run_id: "run_test1",
+      conversation_id: null,
+      status: "completed",
+      execution_mode: "fast_path",
+      intents: ["transaction_analysis"],
       reply: "You spent **₹1,000** on Food last month.",
-      tool_trace: [{ tool: "run_sql_query", ok: true, detail: "SELECT 1", row_count: 1, error: null, preview: { columns: ["total"], rows: [[1000]] } }],
+      citations: [],
+      warnings: [],
+      missing_information: [],
+      tables: [],
+      suggested_follow_ups: [],
+      tool_trace: [
+        {
+          call_id: "c1",
+          tool_name: "run_sql_query",
+          ok: true,
+          duration_ms: 4.2,
+          row_count: 1,
+          summary: "1 row",
+          error_code: null,
+          error: null,
+          arguments_preview: { sql: "SELECT 1" },
+          preview: { columns: ["total"], rows: [[1000]] },
+        },
+      ],
+      verification: {
+        passed: true,
+        checks_run: ["currency_amount_grounding"],
+        numeric_claims_checked: 1,
+        ungrounded_numbers: [],
+        invalid_citations: [],
+        conflicts_detected: [],
+        warnings: [],
+      },
+      metrics: {},
     });
     render(<AIChatDrawer open docked={false} onClose={vi.fn()} onToggleDock={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "How much did I spend on Food last month?" }));
+    await userEvent.click(screen.getByRole("button", { name: "Total spending this month" }));
     expect(await screen.findByText(/You spent/)).toBeInTheDocument();
-    expect(screen.getByText("₹1,000").tagName).toBe("STRONG");           // **bold** rendered, never injected as HTML
+    expect(screen.getByText("₹1,000").tagName).toBe("STRONG"); // **bold** rendered, never injected as HTML
     expect(screen.getByText("SQL query")).toBeInTheDocument();
-    const body = spy.mock.calls[0]![1] as { json: { message: string; chat_history: unknown[] } };
-    expect(body.json.message).toBe("How much did I spend on Food last month?");
-    expect(body.json.chat_history).toEqual([]);
+    expect(spy.mock.calls[0]![0].message).toBe("Total spending this month");
     spy.mockRestore();
   });
 
   it("explains a missing server key instead of failing silently", async () => {
-    const spy = vi.spyOn(apiModule, "api").mockRejectedValue(new apiModule.ApiError(503, "x"));
+    const spy = vi.spyOn(agentApiModule, "streamUnifiedAgent").mockImplementation(async (params) => {
+      params.onEvent({
+        run_id: "run_unavail",
+        seq: 1,
+        event: "run_failed",
+        ts: new Date().toISOString(),
+        data: { status: "unavailable", reply: "GROQ_API_KEY missing" },
+      });
+      return null;
+    });
     render(<AIChatDrawer open docked={false} onClose={vi.fn()} onToggleDock={vi.fn()} />);
     await userEvent.type(screen.getByLabelText(/message the ai advisor/i), "hello{Enter}");
     expect(await screen.findByText(/GROQ_API_KEY missing/)).toBeInTheDocument();
@@ -131,7 +172,30 @@ describe("AIChatDrawer", () => {
   });
 
   it("never renders model output as HTML", async () => {
-    const spy = vi.spyOn(apiModule, "api").mockResolvedValue({ reply: "<img src=x onerror=alert(1)> hi", tool_trace: [] });
+    const spy = vi.spyOn(agentApiModule, "streamUnifiedAgent").mockResolvedValue({
+      run_id: "run_xss",
+      conversation_id: null,
+      status: "completed",
+      execution_mode: "standard",
+      intents: ["financial_education"],
+      reply: "<img src=x onerror=alert(1)> hi",
+      citations: [],
+      warnings: [],
+      missing_information: [],
+      tables: [],
+      suggested_follow_ups: [],
+      tool_trace: [],
+      verification: {
+        passed: true,
+        checks_run: [],
+        numeric_claims_checked: 0,
+        ungrounded_numbers: [],
+        invalid_citations: [],
+        conflicts_detected: [],
+        warnings: [],
+      },
+      metrics: {},
+    });
     const { container } = render(<AIChatDrawer open docked={false} onClose={vi.fn()} onToggleDock={vi.fn()} />);
     await userEvent.type(screen.getByLabelText(/message the ai advisor/i), "x{Enter}");
     await screen.findByText(/hi$/);
@@ -207,7 +271,7 @@ describe("AddTransactionPanel", () => {
 });
 
 describe("AuthScreen", () => {
-  it("displays the guest credentials guide at the bottom and fills them on click", async () => {
+  it("exposes isolated in-memory Guest Demo Mode without hardcoded account credentials", async () => {
     vi.spyOn(apiModule.authApi, "restore").mockResolvedValue(null);
     wrap(
       <AuthProvider>
@@ -216,12 +280,10 @@ describe("AuthScreen", () => {
     );
 
     expect(screen.getByText("Guest Access Guide")).toBeInTheDocument();
-    expect(screen.getByText("qwerty@example.com")).toBeInTheDocument();
-    expect(screen.getByText("12345678")).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: /fill guest credentials/i }));
-    expect(screen.getByLabelText(/username or email/i)).toHaveValue("qwerty@example.com");
-    expect(screen.getByLabelText(/password/i)).toHaveValue("12345678");
+    expect(screen.getByRole("button", { name: /login as guest \(demo data\)/i })).toBeInTheDocument();
+    expect(screen.queryByText("qwerty@example.com")).not.toBeInTheDocument();
+    expect(screen.queryByText("12345678")).not.toBeInTheDocument();
+    expect(screen.getByText(/never touches real accounts/i)).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 });

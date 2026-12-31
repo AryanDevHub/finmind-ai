@@ -504,7 +504,7 @@ function answerDemoChat(
 ): ChatResponse {
   const q = question.toLowerCase();
   if (isCaOrTaxQuery(question)) {
-    return answerCaAdvisor(question, txs);
+    return answerCaAdvisor(question, txs, { isGuest: true });
   }
   const prevContext = history.slice(-4).map((m) => m.content.toLowerCase()).join(" ");
   const expenses = txs.filter((t) => t.transaction_type === "expense");

@@ -1,272 +1,195 @@
 # FinMind AI
 
-> Multi-user personal finance platform with an explainable fraud model (benchmarked on real data), real-time WebSocket fraud alerts on bank-synced transactions, a text-to-SQL AI advisor, budgets, anomaly detection and forecasts, plus a PySpark Medallion Data Engineering & Star Schema Analytics platform.
+**Agentic Financial Intelligence, Document Understanding & Explainable Risk Analytics Platform**
 
-![CI](https://github.com/aryandevhub/finmind-ai/actions/workflows/ci.yml/badge.svg)
-![Python](https://img.shields.io/badge/Python-3.11-blue)
-![FastAPI](https://img.shields.io/badge/FastAPI-async-green)
-![React](https://img.shields.io/badge/React-TypeScript-61DAFB)
-![PySpark](https://img.shields.io/badge/PySpark-Medallion-E25A1C)
-![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
-![License](https://img.shields.io/badge/License-MIT-yellow)
+FinMind AI is an integrated financial decision-support platform combining **agentic AI with typed tool calling**, **financial RAG and evidence retrieval**, **intelligent document processing**, **deterministic Indian tax computation**, **financial planning and scenario simulation**, **explainable ML fraud risk analytics**, **PySpark Medallion data engineering**, **secure backend engineering**, and a **responsive dual-theme React/TypeScript workspace**.
 
-> **Demo:** run it locally with `docker compose up --build` (see below). A hosted demo needs a paid background worker; see [Deployment](#deployment).
+![CI](https://github.com/AryanDevHub/finmind-ai/actions/workflows/ci.yml/badge.svg)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Async-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-336791?logo=postgresql&logoColor=white)
+![PySpark](https://img.shields.io/badge/PySpark-Medallion-E25A1C?logo=apachespark&logoColor=white)
 
----
+> **Not a licensed Chartered Accountant, autonomous financial advisor, commercial fraud prevention service, or production banking platform.**
+> No publicly hosted deployment URL is claimed. The local synthetic demonstration runs at `http://127.0.0.1:4173` (Guest Demo Mode — zero account required).
 
-## What it does
-
-- **Bank sync (RBI Account Aggregator, Setu sandbox).** Consent flow, webhook-driven data fetch, de-duplicated import, fraud scoring of every imported transaction.
-- **Real-time fraud alerts.** Flagged transactions are pushed to open dashboards over a WebSocket (FastAPI + Redis pub/sub), with a reconnect backlog.
-- **Explainable fraud model.** LightGBM exported to ONNX, isotonic-calibrated, with per-transaction TreeSHAP factors shown in the UI.
-- **AI advisor.** An LLM (`openai/gpt-oss-120b` on Groq) writes read-only SQL against per-user views. Generated SQL is parsed and allow-listed before it reaches Postgres.
-- **Budgets, anomaly detection, forecasts**, plus pgvector semantic search over transactions.
-- **Personal Financial Home Dashboard.** Date-range filtering (`7D`, `30D`, `90D`, `This Month`, `All Time`, `Custom`), 6 KPI cards, interactive Recharts visualizations, **Your Financial Insights**, clickable **Top Merchants**, **Budget Utilization · Current Month**, and chart-to-ledger drill-downs.
-- **Medallion Data Engineering Platform (`data_engineering/`).** PySpark Bronze/Silver/Gold ETL, declarative Data Quality & Quarantine, incremental watermarking, Star Schema Data Warehouse, FastAPI analytics router (`/api/data-engineering/*`), and Azure-ready ADLS Gen2 / Databricks / ADF artifacts.
+<p align="center">
+  <img src="docs/assets/finmind-mobile-overview.png" alt="FinMind AI mobile dark-mode Overview screen in Guest Demo Mode" width="320" />
+  <br />
+  <sub><em>Verified Guest Demo Mode screenshot (synthetic data, dark theme, mobile viewport — captured from local Vite preview).</em></sub>
+</p>
 
 ---
 
-## Fraud model: results on real data (IEEE-CIS)
+## Problem Statement
 
-Benchmarked on **590,540 real e-commerce transactions** (IEEE-CIS Fraud Detection, Vesta; test fraud rate 3.48%).
-Chronological 70/15/15 split (train and early-stop / calibration / test), so there is no look-ahead leakage.
-The decision threshold is chosen on the calibration split to maximise F1, then applied unseen to the test set.
-
-| Model | ROC-AUC | PR-AUC (x prevalence) | Precision | Recall | ECE raw → calibrated |
-|---|---|---|---|---|---|
-| Logistic regression (static) | 0.741 | 0.111 (3.2x) | 0.13 | 0.27 | 0.382 → 0.0046 |
-| LightGBM (static) | 0.739 | 0.110 (3.2x) | 0.17 | 0.28 | 0.032 → 0.0036 |
-| LightGBM + velocity features | 0.746 | 0.114 (3.3x) | 0.14 | 0.41 | 0.032 → 0.0039 |
-| LightGBM + velocity + Vesta C*/D* | **0.826** | **0.207 (5.9x)** | 0.33 | 0.39 | 0.034 → 0.0111 |
-
-Reproduce: `python ml_models/train_ieee.py --csv <train_transaction.csv> --rich`
-(dataset from Kaggle, not redistributed here). Raw outputs: `ml_models/benchmarks/`. See also the [model card](docs/MODEL_CARD.md).
-
-**Takeaways**
-- Isotonic calibration cuts expected calibration error roughly 10x, so scores behave like probabilities.
-- Most of the signal comes from Vesta's engineered C*/D* features (+0.08 ROC-AUC).
-- Velocity features gave only a small gain here (+0.007 ROC-AUC, no F1 change). IEEE-CIS has no true card ID, so velocity is computed on a noisy proxy (card1/2/3/5 + addr1). They are expected to help more where a real account ID exists, as in the FinMind app.
-- The full-feature model is less well calibrated on test (ECE 0.011), which suggests drift between the calibration and test periods. Production use would need periodic recalibration.
-- Scores are below the best Kaggle results (about 0.92 AUC) because the split is chronological rather than random and no heavy feature engineering was done.
-- At the chosen threshold precision is about 0.33, so roughly two of three alerts are false alarms. Tune the threshold to your cost of missed fraud versus false alerts.
-
-### Pipeline benchmark on simulated behavioural data
-
-The in-app model is trained on a simulation I wrote, which lets me test attack patterns that IEEE-CIS cannot show (bursts per card).
-These numbers show the pipeline works end to end, **not real-world accuracy**.
-
-| Metric | Value |
-|---|---|
-| ROC-AUC / PR-AUC | 0.879 / 0.377 (test prevalence 0.4%, about 86x the random baseline) |
-| Precision / recall at the flag threshold | 0.41 / 0.46 |
-| Calibration (ECE) | 0.097 raw → 0.0006 after isotonic regression |
-| Velocity-feature ablation (PR-AUC) | 0.283 (static) → 0.377 (with velocity) |
-| Recall by attack type | card testing 0.93 · account takeover 0.61 · spree 0.10 · slow drip 0.03 |
-| Serving latency (model-level, 1-thread p50; not end-to-end API latency) | ONNX 0.009 ms · TreeSHAP 1.143 ms |
-
-Source: `ml_models/model_metrics.json`. Reproduce with `python ml_models/train_fraud_model.py`.
-
-### Limitations (read this)
-
-- **The deployed model is trained on simulated data.** The IEEE-CIS benchmark above is the real-data evidence; the in-app scores are not.
-- **Slow-drip and spree attacks are mostly missed** (recall 0.03 and 0.10). The velocity features are built for burst patterns such as card testing.
-- **Scores on manually typed transactions are a "risk estimate".** Nobody defrauds themselves by typing an expense, so the model is meaningful mainly for **bank-synced** transactions, which is where live alerts come from.
-- No fairness audit has been run. Not for credit or access decisions.
-- If the model files are missing the API refuses to start in `ENVIRONMENT=prod`. Outside prod it logs an error and reports `model_version = "fallback-heuristic"`.
+Most personal finance tools fall into two failure modes: static dashboards that cannot answer multi-step questions, or unconstrained LLM chatbots that invent financial math, miss document evidence, and risk cross-tenant leaks. FinMind AI separates **deterministic computation** (`Decimal` / integer paise), **authorized typed tool execution** (`44` tools + `sqlglot` AST guard + `finmind_agent_ro` read-only DB role), and **grounded LLM reasoning** behind fail-closed safety gates.
 
 ---
 
-## Tech stack
+## Core Capabilities & Honest Scope
 
-| Layer | Technology |
-|---|---|
-| Fraud model | LightGBM → ONNX Runtime, isotonic calibration, native TreeSHAP |
-| Real-time | FastAPI WebSockets, Redis pub/sub, one-time ticket auth |
-| LLM agent | Groq (`openai/gpt-oss-120b`), `sqlglot` SQL allow-list, read-only DB role and views |
-| Search | pgvector + `all-MiniLM-L6-v2` embeddings |
-| Auth | PyJWT access tokens, rotating refresh tokens with reuse detection, Redis token blacklist, bcrypt |
-| Backend | FastAPI, SQLAlchemy 2.0 (async), Alembic |
-| Data | PostgreSQL 16 + pgvector, Redis |
-| Data Engineering | PySpark, Delta Lake / Parquet, Star Schema DW (`dw.*`, `analytics_meta.*`), ADLS Gen2 / Databricks / ADF artifacts |
-| Background jobs | Celery + beat (embeddings, budgets, anomalies, forecasts, bank-sync scoring, lazy DE pipeline runner) |
-| Frontend | React, TypeScript, Tailwind, Recharts, Framer Motion, TanStack Query (Vite) |
-| Testing | pytest (backend + DE), Vitest + Testing Library (frontend), GitHub Actions CI |
-| Packaging | Docker Compose (API, worker, web/nginx, Postgres, Redis, optional `data-engineering` profile) |
-
----
-
-## Architecture
-
-```
-Browser (React) ──/api──▶ nginx ──▶ FastAPI
-   ▲  └─ WebSocket /api/ws/alerts (ticket auth)      ├─ Postgres + pgvector (+ dw.* / analytics_meta.*)
-   │                                                 ├─ Redis (sessions, rate limits, velocity, pub/sub)
-   └──────────── fraud_alert push ◀── Redis pub/sub ─┤
-                                                     └─ Celery worker (+ beat + lazy PySpark ETL)
-Bank sync:  AA consent → webhook → Celery fetch → score (velocity features) → insert → alert push
-```
-
-**Security notes (accurate scope):**
-- Tenant isolation is enforced in the **application layer** (every query filters by the authenticated `user_id`). Row-level security is defence in depth for the SQL-agent views only, not the primary control.
-- Bank consent artifacts are encrypted with AES-256-GCM (key derived from `SECRET_KEY`) before storage.
-- Refresh tokens rotate on every use; presenting an already-used token revokes the whole family.
-- If Redis is unreachable, authentication fails closed (HTTP 503).
-
----
-
-## Running with Docker (recommended)
-
-```bash
-git clone https://github.com/aryandevhub/finmind-ai.git
-cd finmind-ai
-cp .env.example .env
-# set SECRET_KEY (>= 32 chars):  python -c "import secrets; print(secrets.token_hex(32))"
-# set GROQ_API_KEY for the AI advisor
-docker compose up --build
-```
-
-- App: http://localhost:8080
-- API docs: http://localhost:8000/docs
-
-Stop with `docker compose down` (keeps data).
-
-**Optional Data Engineering Docker Profile (Isolated):**
-
-```bash
-# Default stack remains lean without Spark/JVM; run DE on demand:
-docker compose --profile data-engineering run --rm data_engineering python -m data_engineering.scripts.run_local_pipeline --records 100000
-```
-
-> Note: `docker compose config` has been validated for both the default stack and `--profile data-engineering`, but image builds, container execution, and `delake` volume persistence have **not** been runtime-verified locally because Docker Desktop was unavailable.
-
-## Running locally (no Docker)
-
-```bash
-python -m venv venv && source venv/bin/activate      # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env                                  # set SECRET_KEY, DATABASE_URL, REDIS_URL
-alembic upgrade head
-uvicorn backend.main:app --reload                     # API on :8000
-celery -A backend.celery_app worker --beat -l INFO    # background jobs
-cd web && npm ci && npm run dev                       # UI on :5173
-```
-
-Live-alert demo: `python scripts/demo_card_testing.py <username> <password>` with the app open.
-
-## Tests
-
-```bash
-pytest -v                       # backend (needs Postgres + Redis for integration tests; unit tests run standalone)
-pytest data_engineering/tests -v # Data Engineering PySpark / Quality / Warehouse suite
-cd web && npm test              # frontend (Vitest + Testing Library)
-cd web && npm run build         # TypeScript check + Vite production bundle
-```
-
-## Environment variables
-
-| Variable | Required | Description |
+| Capability | Implementation | Verified Scope / Limitation |
 |---|---|---|
-| `SECRET_KEY` | Yes | JWT signing and AES key source, at least 32 characters, no default |
-| `DATABASE_URL` | Yes | Postgres connection string |
-| `REDIS_URL` | Yes | Redis connection string |
-| `ENVIRONMENT` | No | `dev` (default), `test`, or `prod` (strict model loading, AA credentials required) |
-| `COOKIE_SECURE` | No | `true` by default; set `false` only for plain-HTTP local dev |
-| `GROQ_API_KEY` | For chat | From console.groq.com |
-| `AA_API_KEY`, `AA_API_SECRET`, `AA_WEBHOOK_SECRET` | For bank sync | Setu sandbox credentials |
-| `DE_ENV`, `DE_STORAGE_BACKEND`, `DE_PSEUDONYM_SALT` | For DE | Optional Data Engineering settings (`local` mode works without Azure) |
-| `AZURE_STORAGE_ACCOUNT_NAME`, `AZURE_STORAGE_CONTAINER` | Azure DE only | Optional ADLS Gen2 target when `DE_ENV=azure` |
-
-## Deployment
-
-`render.yaml` defines the API, Redis, web and (paid) Celery worker. Render background workers are not free, so without the worker, embeddings, budgets, forecasts and bank-sync scoring do not run. The free-tier option is demo mode via `docker compose up`.
+| **Unified Agentic AI** | Custom Python state machine (`backend/agent/`), `44` typed tools, SSE streaming, memory, verifier | `150/150` scripted orchestration; live `gpt-oss-20b` `51/80`; live `gpt-oss-120b` `13/16` raw (`14/16` semantic) paraphrase set; full `120b` 80-prompt run pending |
+| **Document Intelligence** | AES-256-GCM `v2:<kid>:`, OWASP upload checks, SHA-256 dedup, reconciliation, review | `57` dev + `32` frozen holdout (`F1=0.976` synthetic); real uploads gated `false`; mature PDF/OCR wheels `BLOCKED` offline |
+| **Evidence-Grounded RAG** | `pgvector` HNSW cosine search (`all-MiniLM-L6-v2`) + lexical KB fallback | Cosine ranking live-verified on PG 16 (`pgvector 0.8.7`); `<untrusted_data>` framing on retrieved chunks |
+| **Deterministic Tax Engine** | Versioned Python `Decimal` engine (`FY 2024-25` historical, `FY 2025-26` active), Sec `288A`/`288B` | `FY 2026-27` gated `409 Conflict` (`requires_review`); no qualified CA review completed |
+| **Financial Planning & Scenarios** | Pure-`Decimal` EMI/amortization, goals, emergency reserves, non-mutating what-if scenarios | No investment-return guarantees, lending, or real transfers |
+| **Proactive Insights** | Recurring pattern detection, budget/spending anomalies, deduplicated insights | Advisory decision-support only |
+| **Explainable Fraud Detection** | LightGBM → ONNX Runtime, isotonic calibration, native TreeSHAP, Redis velocity, WS alerts | Active V1 `a5c138cbc1af` (simulated data, `auto_block_enabled=False`); V2 candidate remains experimental |
+| **Data Engineering** | PySpark Bronze/Silver/Gold Medallion ETL, contracts, quarantine, compound watermarks, DW | Isolated `data_engineering/worker.py` verified; container build blocked locally by host-proxy TLS CA |
+| **Security & Privacy** | JWT + rotating HttpOnly refresh cookies, RBAC, CSRF, `X-Request-ID`, redacting JSON logs | `finmind_agent_ro` = `0/33` base tables; app DB owner role (`SEC-09`) & Python scanners open |
+| **Financial Workspace** | Dual-theme React 18 + TS + Vite + Tailwind + Recharts + TanStack Query, Guest Demo Mode | `66/66` Vitest; `vite build` `0` warnings; automated `axe-core`/Lighthouse not installed locally |
 
 ---
 
-## Data Engineering & Medallion Analytics Platform
+## System Architecture
 
-FinMind AI includes an isolated, modular **Data Engineering & Analytics** subsystem (`data_engineering/`) alongside its operational FastAPI application. See [`data_engineering/README.md`](data_engineering/README.md) for module-level details.
+```mermaid
+flowchart TB
+  UI["React 18 + TypeScript + Vite (Dual Theme + Guest Demo)"] -->|HTTP / SSE| Nginx["nginx / Reverse Proxy"]
+  UI -.->|WS ticket auth| Alerts["FastAPI WebSocket Alerts"]
+  Nginx --> API["FastAPI Backend"]
+  API --> Agent["Unified Agent (44 Typed Tools + Verifier)"]
+  Agent -->|optional live| Groq["Groq LLM API"]
+  Agent --> Fin["Deterministic Tax & Planning Engines (Decimal)"]
+  Agent --> Docs["Encrypted Doc Vault (AES-256-GCM v2:<kid>:)"]
+  API --> ONNX["ONNX LightGBM + TreeSHAP (V1 Active)"]
+  API --> PG[("PostgreSQL 16 + pgvector")]
+  API --> RO["finmind_agent_ro (0/33 base tables, views only)"]
+  RO --> PG
+  API --> Redis[("Redis 7 (Sessions, Velocity, Pub/Sub, Queues)")]
+  Redis --> CW["celery_worker (-Q celery)"]
+  Redis --> DEW["de_worker (-Q data_engineering, PySpark — container build blocked locally)"]
+```
 
-### Implementation Status
+Detailed subsystem diagrams (agent, document pipeline, knowledge retrieval, tax/planning, ML lifecycle, Medallion ETL, auth/RBAC, deployment profiles) live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-| Capability | Status | Evidence |
+---
+
+## Agent Architecture & Design Rationale
+
+**Execution flow:** `User request → Hard pre-LLM policy gate → Intent router → Domain-aware tool selection → Bounded execution → Evidence & numerical verification → Grounded response → SSE streaming`
+
+- **Why separate LLM reasoning from deterministic computation:** LLMs handle ambiguous phrasing, decomposition, and explanation; statutory tax math, EMI schedules, and ledger aggregations run strictly in tested Python `Decimal` / SQL code.
+- **Why a custom typed state machine instead of LangGraph:** Zero extra framework overhead, deterministic `fast_path` execution (`0` LLM tokens, `<40ms`), strict Pydantic input schemas (`FORBIDDEN_MODEL_ARG_KEYS`), explicit wall-clock/token budgets, cancellation hooks, and straightforward offline testing. See [ADR-0005](docs/DECISIONS/0005-unified-agent-architecture.md).
+
+---
+
+## Verified Engineering Highlights & Benchmarks
+
+| Domain | Verified Result | Methodology & Artifact |
 |---|---|---|
-| Local PySpark Medallion ETL (`data_engineering/`) | **Implemented & Verified Locally** | 100,500-record synthetic run (`99,501` valid, `499` quarantined, `500` duplicates removed) |
-| Data Quality Engine & Quarantine | **Implemented & Verified Locally** | 8 declarative rules, transparent quality score (`99.5%`), Parquet quarantine |
-| Incremental Watermarking & Idempotent Reruns | **Implemented & Verified Locally** | Compound `(occurred_at, id)` watermarks; rerun verified 0 duplicate rows |
-| Star Schema Warehouse (`dw.*` & `analytics_meta.*`) | **Implemented & Verified Locally** | SQLite local DW verified; PostgreSQL Alembic migration `0003_de_metadata` offline DDL verified |
-| FastAPI Analytics Router (`/api/data-engineering/*`) | **Implemented & Tested** | 12 JWT-protected endpoints, lazy Celery dispatch, rate limiting (`tests/test_de_api.py`) |
-| React Dashboards (`web/`) | **Implemented & Tested** | Enhanced Home Dashboard + Data Engineering Dashboard (`53` Vitest tests, Vite build OK) |
-| Isolated Docker Profile (`Dockerfile.data-engineering`, `docker-compose.yml`) | **Configured (Runtime Pending)** | Compose config validated; image build, container run, and `delake` persistence not verified (Docker Desktop unavailable) |
-| GitHub Actions CI (`.github/workflows/ci.yml`) | **Configured (Not Run on GitHub Here)** | Added `data-engineering` job (Java 17 + Python 3.11); local `pytest data_engineering/tests` passed (`10/10`) |
-| ADLS Gen2, Azure Databricks & Azure Data Factory | **Azure-Ready (Not Deployed)** | Artifacts in `data_engineering/azure/` and `data_engineering/databricks/`; not provisioned in Azure |
-
-### Extended Data Flow
-
-```
-Operational PostgreSQL (Read-Only) / CSV / Synthetic Generator
-                     │
-                     ▼
-        Python Ingestion & Watermarks (pseudonymous user_id, PII excluded)
-                     │
-                     ▼
-        [Bronze Layer]  Append-only raw Parquet/Delta, partitioned by ingestion_date
-                     │
-                     ▼
-        [Silver Layer]  PySpark cleaning, UTC normalization, deterministic dedup
-                     │
-                     ├──▶ [Data Quality Engine] ──▶ [Quarantine Layer] (rejected rows + reasons)
-                     │
-                     ├──▶ [Gold Layer]          8 analytical tables (daily, monthly, category, merchant, user, fraud)
-                     │
-                     └──▶ [Star Schema DW]      dim_user, dim_date, dim_category, dim_merchant, fact_transactions
-                                                      │
-                                                      ▼
-                                         FastAPI (/api/data-engineering/*) ──▶ React Dashboards
-```
-
-### Medallion Layers, Quality & Warehouse
-
-- **Bronze (`data_engineering/spark/bronze.py`):** Preserves raw records with `batch_id`, `source_system`, `ingestion_timestamp`, and `ingestion_date` partitioning without overwriting historical raw data.
-- **Silver (`data_engineering/spark/silver.py`, `cleaning.py`):** Standardizes columns, normalizes timestamps to UTC, maps category aliases, preserves legitimate negative `refund`/`reversal`/`adjustment` amounts while rejecting negative `income`/`expense`, and deduplicates deterministically via `Window.partitionBy("transaction_id").orderBy(created_at_utc DESC, ingestion_timestamp DESC)`.
-- **Gold (`data_engineering/spark/gold.py`, `aggregations.py`):** Materializes `daily_analytics`, `monthly_analytics`, `category_analytics`, `merchant_analytics`, `user_analytics` (pseudonymous), `fraud_analytics`, `fraud_score_distribution`, and `transaction_type_summary`.
-- **Data Quality (`data_engineering/quality/`):** Evaluates 8 rules (`MISSING_TRANSACTION_ID`, `MISSING_USER_ID`, `INVALID_OCCURRED_AT`, `INVALID_TRANSACTION_TYPE`, `INVALID_AMOUNT`, `INVALID_CATEGORY`, `INVALID_CURRENCY`, `INVALID_FRAUD_SCORE`), quarantines invalid rows with `rejection_reasons`, and computes `quality_score = (valid_records / max(deduplicated_records, 1)) * 100.0`.
-- **Star Schema (`data_engineering/warehouse/schemas/`, Alembic `0003_de_metadata`):** `dw.dim_user` (pseudonymous), `dw.dim_date`, `dw.dim_category`, `dw.dim_merchant`, `dw.fact_transactions`, and `analytics_meta.pipeline_runs` / `analytics_meta.watermarks`.
-
-### Running the Local Data Engineering Pipeline
-
-**Prerequisites:** Python `3.11–3.13` and Java **JDK 17, 21, or 22** (JDK 24+ removed `SecurityManager`, which PySpark/Hadoop requires).
-
-```bash
-pip install -r data_engineering/requirements.txt
-
-# 1. Generate synthetic dataset (optional standalone CSV)
-python -m data_engineering.scripts.generate_data --records 100000
-
-# 2. Run full Bronze -> Silver -> Gold -> Warehouse pipeline
-python -m data_engineering.scripts.run_local_pipeline --records 100000
-
-# 3. Validate & inspect warehouse SQL results
-python -m data_engineering.scripts.validate_pipeline
-python -m data_engineering.scripts.inspect_results
-```
-
-### Azure-Ready Artifacts (Not Deployed)
-
-- **ADLS Gen2 Adapter (`data_engineering/storage/adls_storage.py`):** Uses `DefaultAzureCredential` / Managed Identity and `abfss://` URIs with no hardcoded secrets.
-- **Databricks Notebooks & Job (`data_engineering/databricks/`):** `01_bronze_ingestion.py` .. `04_data_quality.py` and `jobs/finmind_etl_job.json` calling reusable `data_engineering` modules.
-- **Azure Data Factory (`data_engineering/azure/data_factory/`):** `FinMind_Transaction_ETL` pipeline, linked services, datasets, and disabled daily trigger (`TR_Daily_FinMind_ETL`). Requires manual Azure provisioning (ADLS Gen2, Databricks, ADF, Key Vault, and Self-Hosted Integration Runtime for private PostgreSQL) and explicit approval before incurring compute charges.
-
-### Security, Cost & Troubleshooting
-
-- **Security:**
-  - Application-layer tenant isolation filters operational queries by authenticated `user_id`, with PostgreSQL RLS on `agent_transactions` / `agent_budgets` views as defense in depth.
-  - Bank consent artifacts are encrypted at rest with AES-256-GCM (HKDF-SHA256 key derived from `SECRET_KEY`).
-  - Operational `transactions` are extracted in `SET TRANSACTION READ ONLY` mode (`PostgresExtractor`); `description` PII is excluded and `user_id` is pseudonymized via SHA-256 + `DE_PSEUDONYM_SALT`.
-- **Cost:** Local mode and GitHub Actions CI run without Azure. Databricks job clusters and scheduled ADF triggers incur cloud compute charges when enabled.
-- **Windows PySpark Note:** `spark_session.py` selects installed JDK 17/21/22 if JDK 24+ is on `PATH` (due to Java `SecurityManager` removal), and `io_utils.py` uses PyArrow for local Parquet I/O when `winutils.exe`/`hadoop.dll` are absent.
+| **Agent Tool-Schema Optimization** | Tax schemas **`37,063 → 18,032` chars (`-51.3%`)**; full 44-tool registry **`60,483 → 41,755` chars (`-31.0%`)**; non-tax queries **`-72%` to `-86%`** | Flattened nested `TaxProfileInput` + exact `run_sql_query` view schema + domain filter ([PERFORMANCE.md](docs/PERFORMANCE.md)) |
+| **Live Agent Evaluation** | `gpt-oss-20b` baseline: **`51/80 (63.75%)`**; `gpt-oss-120b` initial slice: **`12/14`**; unseen `120b` paraphrase set: **`13/16` raw (`14/16` semantic)**, `6/6` security blocked `<1ms` | Separate from **`150/150` scripted orchestration**; full optimized 80-prompt `120b` run pending ([AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md)) |
+| **IEEE-CIS Real-Data ML (`590,540` rows)** | **`PR-AUC 0.2067 → 0.4732` (`2.29x` / `+128.9%` relative)**, **`ROC-AUC ~0.826 → 0.8754`** | Fixed LightGBM `first_metric_only=True` on chronological split. *Real-data benchmark — NOT deployed UPI accuracy.* ([ML_EXPERIMENTS.md](docs/ML_EXPERIMENTS.md)) |
+| **Synthetic Fraud Candidate (V2)** | 29-feature `PR-AUC 0.6824`, `ROC-AUC 0.9303` | **`EXPERIMENTAL (NOT PROMOTED)`** pending Redis Lua parity; V1 `a5c138cbc1af` stays active ([MODEL_CARD.md](docs/MODEL_CARD.md)) |
+| **Synthetic Document Extraction** | Holdout **`F1 = 0.976`** (`32` unseen synthetic docs; `57` dev corpus) | Synthetic layouts only; mature PDF parsing & scanned OCR remain `BLOCKED` offline ([DOCUMENT_INTELLIGENCE.md](docs/DOCUMENT_INTELLIGENCE.md)) |
+| **PostgreSQL / Redis Integration** | **`105 / 105`** live tests (single clean run, `112.68s`), **`9` migrations**, **`0/33`** base tables to `finmind_agent_ro` | Isolated `finmind_test` (PG `16.15` + `pgvector 0.8.7`) & Redis `7` (`db15`); app DB untouched at `0002` ([INTEGRATION_TESTING.md](docs/INTEGRATION_TESTING.md)) |
+| **Data Transformation Benchmarks** | Pandas: **`100k` in `0.166s`**, **`1M` in `1.797s`** (`0 paise diff`); SQLite load: **`6.208s`** (`100k`); historical local PySpark: **`~100.5k` rows in `128.45s`** | Single-node benchmarks — NOT `1M`-row end-to-end Spark ([DATA_ENGINEERING_BENCHMARKS.md](docs/DATA_ENGINEERING_BENCHMARKS.md)) |
+| **Frontend Entry Bundle** | Entry chunk **`1,064.35 → 156.24 kB` (`-85.3%`)**; `66/66` Vitest, `0` warnings | `vendor-charts` (`434.46 kB` / `115.18 kB` gzip) loads separately — **NOT** an `85.3%` page-load gain ([FRONTEND_PERFORMANCE.md](docs/FRONTEND_PERFORMANCE.md)) |
 
 ---
 
-## Author
+## Technology Stack
 
-**Aryan Dandotiya**: B.Tech, NIT Manipur · [GitHub](https://github.com/aryandevhub)
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, Recharts, Framer Motion
+- **Backend:** FastAPI (async), SQLAlchemy 2.0, Alembic, Pydantic v2, Celery + Beat
+- **Applied AI:** Groq API (`openai/gpt-oss-120b` / `20b`), custom typed orchestration, `sqlglot`, `sentence-transformers` (`all-MiniLM-L6-v2`)
+- **Machine Learning:** LightGBM, ONNX Runtime, scikit-learn (isotonic calibration), native TreeSHAP
+- **Data Engineering:** PySpark, Pandas, Parquet, SQLite DW (local), OpenLineage-compatible JSONL
+- **Storage & Infra:** PostgreSQL 16 + `pgvector 0.8.7`, Redis 7, Docker Compose, nginx, GitHub Actions
+- **Testing & Security:** pytest, Vitest, Testing Library, PyJWT, bcrypt, AES-256-GCM (`cryptography`), `npm audit`
+- *Optional / Not Deployed:* Azure ADLS Gen2 / Data Factory / Databricks templates (`data_engineering/azure/`, `databricks/`).
+
+---
+
+## Local Setup (Windows PowerShell)
+
+```powershell
+# 1. Clone & configure environment (generates two DISTINCT 64-hex keys)
+git clone https://github.com/AryanDevHub/finmind-ai.git
+Set-Location finmind-ai
+Copy-Item .env.example .env
+.\venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"  # SECRET_KEY
+.\venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"  # ENCRYPTION_KEY
+
+# 2. Start PostgreSQL 16 (pgvector) & Redis 7
+docker compose up -d postgres redis
+
+# 3. Migrate an isolated test DB (never overwrite existing app data without backup!)
+$env:DATABASE_URL="postgresql://finmind:finmind_dev_password@127.0.0.1:5432/finmind_test"
+.\venv\Scripts\alembic.exe upgrade head
+
+# 4. Run Backend API (Terminal 1) & Frontend Guest Demo (Terminal 2)
+.\venv\Scripts\uvicorn.exe backend.main:app --host 127.0.0.1 --port 8000
+npm --prefix web ci; npm --prefix web run dev
+# Or built preview at http://127.0.0.1:4173:
+npm --prefix web run build
+Set-Location web; npx vite preview --host 127.0.0.1 --port 4173 --strictPort
+
+# 5. Optional isolated Celery workers
+.\venv\Scripts\celery.exe -A backend.celery_app worker -Q celery --loglevel=info --pool=solo
+.\venv\Scripts\celery.exe -A data_engineering.worker worker -Q data_engineering --loglevel=info --pool=solo
+```
+
+Full backup/restore rehearsal (existing `finmind` DB at `0002_bank_sync_rls`), Docker proxy TLS notes, and troubleshooting: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+---
+
+## Demo & Release Profiles
+
+| Profile | Readiness | Access |
+|---|---|---|
+| **1. Public Synthetic Demo (Profile A)** | **`CONDITIONAL GO`** | Local `http://127.0.0.1:4173` (Guest Demo Mode; synthetic data only; **no hosted public URL**) |
+| **2. Local Developer Application (Profile B)** | **`PARTIALLY VERIFIED`** | PG 16 + Redis 7 live-verified; `docker build` blocked behind host-proxy TLS CA |
+| **3. Authenticated Private-Data App (Profile C)** | **`NO-GO`** | All 4 safety gates default `false` pending blockers below |
+
+**Default safety gates (`false`):** `AGENT_V2_PRIVATE_DATA_ENABLED`, `DOCS_REAL_UPLOADS_ENABLED`, `DOCUMENT_EXTERNAL_LLM_ENABLED`, `DE_EXECUTION_ENABLED`.
+
+---
+
+## Security & Limitations
+
+- **Never claims** SOC 2, PCI DSS, bank-grade security, zero vulnerabilities, or production financial compliance.
+- **Zero irreversible financial actions:** Payments, UPI blocking, trading, loans, and ITR e-filings are disabled or strictly simulated.
+- **Open items:** App DB role `finmind` is table owner (`SEC-09`, non-`FORCE` RLS — `finmind_agent_ro` itself IS locked to `0/33` base tables); full optimized 80-prompt `120b` run pending; `FY 2026-27` tax package requires authoritative review; mature PDF/OCR, `bandit`, `pip-audit`, `gitleaks`, `playwright`, `axe-core`, and container rebuilds behind host-proxy TLS remain blocked locally.
+
+---
+
+## Repository Structure
+
+```text
+backend/            FastAPI API, auth, SQL guard, agent/, documents/, financial/, risk_router.py
+alembic/versions/   9 PostgreSQL migrations (0001 → 0009)
+ml_models/          LightGBM/ONNX scorer, calibrator, TreeSHAP, registry, IEEE-CIS trainer
+data_engineering/   PySpark Medallion ETL, contracts, watermarks, reconciliation, worker.py
+web/                React + TypeScript + Vite dual-theme workspace + Vitest tests
+benchmarks/         Frozen live-agent holdout (80), paraphrase set (16), JSON reports
+tests/              Backend unit & live PG/Redis integration test suites
+docs/               Architecture, ADRs, phase reports (0–10 + 9.1), security & portfolio guides
+```
+
+---
+
+## Documentation Index
+
+- **Architecture:** [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [DECISIONS/](docs/DECISIONS/) (`ADR-0001`–`0010`) · [V2_ROADMAP.md](docs/V2_ROADMAP.md)
+- **AI Agent:** [AGENT_ARCHITECTURE.md](docs/AGENT_ARCHITECTURE.md) · [AGENT_TOOL_REGISTRY.md](docs/AGENT_TOOL_REGISTRY.md) · [AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md) · [AGENT_SECURITY.md](docs/AGENT_SECURITY.md)
+- **Documents & RAG:** [DOCUMENT_INTELLIGENCE.md](docs/DOCUMENT_INTELLIGENCE.md) · [FINANCIAL_KNOWLEDGE_BASE.md](docs/FINANCIAL_KNOWLEDGE_BASE.md)
+- **Tax & Planning:** [TAX_ENGINE.md](docs/TAX_ENGINE.md) · [FINANCIAL_PLANNING.md](docs/FINANCIAL_PLANNING.md) · [PROACTIVE_INTELLIGENCE.md](docs/PROACTIVE_INTELLIGENCE.md)
+- **ML & MLOps:** [MODEL_CARD.md](docs/MODEL_CARD.md) · [DATA_CARD.md](docs/DATA_CARD.md) · [FRAUD_DETECTION.md](docs/FRAUD_DETECTION.md) · [ML_EXPERIMENTS.md](docs/ML_EXPERIMENTS.md) · [ML_MONITORING.md](docs/ML_MONITORING.md)
+- **Data Engineering:** [DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md) · [DATA_WAREHOUSE.md](docs/DATA_WAREHOUSE.md) · [DATA_QUALITY.md](docs/DATA_QUALITY.md) · [DATA_LINEAGE.md](docs/DATA_LINEAGE.md) · [PIPELINE_OPERATIONS.md](docs/PIPELINE_OPERATIONS.md) · [DATA_ENGINEERING_BENCHMARKS.md](docs/DATA_ENGINEERING_BENCHMARKS.md)
+- **Security:** [SECURITY.md](docs/SECURITY.md) · [SECURITY_VALIDATION.md](docs/SECURITY_VALIDATION.md) · [THREAT_MODEL.md](docs/THREAT_MODEL.md)
+- **Evaluation & Ops:** [EVALUATION.md](docs/EVALUATION.md) · [INTEGRATION_TESTING.md](docs/INTEGRATION_TESTING.md) · [PERFORMANCE.md](docs/PERFORMANCE.md) · [OBSERVABILITY.md](docs/OBSERVABILITY.md) · [RELEASE_READINESS.md](docs/RELEASE_READINESS.md) · [RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) · [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)
+- **Frontend & UX:** [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) · [UX_AUDIT.md](docs/UX_AUDIT.md) · [ACCESSIBILITY.md](docs/ACCESSIBILITY.md) · [FRONTEND_PERFORMANCE.md](docs/FRONTEND_PERFORMANCE.md) · [PRODUCT_WORKFLOWS.md](docs/PRODUCT_WORKFLOWS.md)
+- **Deployment:** [DEPLOYMENT.md](docs/DEPLOYMENT.md) · [CHANGELOG.md](CHANGELOG.md)
+- **Portfolio & Interviews:** [TECHNICAL_CASE_STUDY.md](docs/TECHNICAL_CASE_STUDY.md) · [DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) · [RESUME_PROJECT_BULLETS.md](docs/RESUME_PROJECT_BULLETS.md) · [INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md)
+
+---
+
+## License & Acknowledgements
+
+No `LICENSE` file is currently committed in the repository root; please contact the repository owner regarding licensing terms before redistribution. External IEEE-CIS benchmark data comes from Kaggle under its competition terms and is **not** redistributed (`data/` is gitignored). Built with open-source libraries including FastAPI, React, PostgreSQL/`pgvector`, LightGBM, ONNX Runtime, `sqlglot`, and PySpark.

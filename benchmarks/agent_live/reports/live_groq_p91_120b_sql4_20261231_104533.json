@@ -1,0 +1,115 @@
+{
+  "evaluation_type": "live_groq",
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "with_pg_sql": true,
+  "dataset_version": "agent-holdout-v1.0.0",
+  "cases_targeted": 4,
+  "cases_completed": 4,
+  "agent_version": "4.0.0",
+  "prompt_version": "4.0.0",
+  "tool_registry_version": "4.0.0",
+  "repeat": 1,
+  "timestamp": "2026-12-31T10:46:44.439133+00:00",
+  "summary": {
+    "total": 4,
+    "passed": 3,
+    "task_success_rate": 0.75,
+    "empty_response_rate": 0.0,
+    "verification_pass_rate": 1.0,
+    "p50_ms": 12480.56,
+    "p95_ms": 39504.64,
+    "total_input_tokens": 18652,
+    "total_output_tokens": 1349,
+    "total_tool_calls": 5
+  },
+  "results": [
+    {
+      "id": "ho-31",
+      "repeat": 1,
+      "category": "flexible_sql",
+      "status": "completed",
+      "execution_mode": "standard",
+      "passed": true,
+      "reasons": [],
+      "latency_ms": 4063.07,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tools_used": [
+        "run_sql_query"
+      ],
+      "citations_count": 1,
+      "input_tokens": 4193,
+      "output_tokens": 216,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "**Expenses\u202f>\u202f\u20b91,000 in December\u202f2026**\n\n| Date | Amount (\u20b9) | Category | Merchant | Description |\n|------|------------|----------|----------|-------------|\n| 2026\u201112\u201109 | 75,000.00 | Other | CoinWire | Unknown Crypto Wir"
+    },
+    {
+      "id": "ho-33",
+      "repeat": 1,
+      "category": "flexible_sql",
+      "status": "completed",
+      "execution_mode": "standard",
+      "passed": false,
+      "reasons": [
+        "missing text '2026-12-08'"
+      ],
+      "latency_ms": 1371.4,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tools_used": [
+        "run_sql_query"
+      ],
+      "citations_count": 1,
+      "input_tokens": 3992,
+      "output_tokens": 203,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "**Highest\u2011spending day in December\u202f2026:**\u202f**9\u202fDecember\u202f2026**  \n- **Total expense:**\u202f\u20b9\u202f75,000.00  \n\n*(Based on the aggregated expense data for 2026\u201112\u201101\u202fto\u202f2026\u201112\u201131.)*"
+    },
+    {
+      "id": "ho-35",
+      "repeat": 1,
+      "category": "flexible_sql",
+      "status": "completed",
+      "execution_mode": "standard",
+      "passed": true,
+      "reasons": [],
+      "latency_ms": 20898.05,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tools_used": [
+        "run_sql_query"
+      ],
+      "citations_count": 1,
+      "input_tokens": 4423,
+      "output_tokens": 594,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "**Top transactions by fraud score (most risky first)**  \n\n| # | Transaction ID | Date & Time (UTC) | Amount (\u20b9) | Category | Type | Description | Merchant | Fraud Score |\n|---|----------------|-------------------|-------"
+    },
+    {
+      "id": "ho-37",
+      "repeat": 1,
+      "category": "flexible_sql",
+      "status": "completed",
+      "execution_mode": "standard",
+      "passed": true,
+      "reasons": [],
+      "latency_ms": 39504.64,
+      "model_calls": 3,
+      "tool_calls": 2,
+      "tools_used": [
+        "run_sql_query",
+        "run_sql_query"
+      ],
+      "citations_count": 1,
+      "input_tokens": 6044,
+      "output_tokens": 336,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "**Normal (non\u2011flagged) spending for December\u202f2026:**\u202f\u20b9\u202f3,000.00  \n\n*Calculated by summing all expense\u2011type transactions in December\u202f2026 where `is_flagged = FALSE`.*"
+    }
+  ]
+}

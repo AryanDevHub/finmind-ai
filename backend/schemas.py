@@ -31,6 +31,13 @@ class UserOut(BaseModel):
     id: uuid.UUID
     username: str
     email: str
+    role: Literal["user", "admin"] = "user"
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+    error_code: str
+    request_id: str
 
 
 class Token(BaseModel):

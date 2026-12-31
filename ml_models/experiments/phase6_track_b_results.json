@@ -1,0 +1,432 @@
+{
+  "track": "Track B \u2014 Synthetic Behavioural Simulation (NOT real-world bank accuracy)",
+  "train_config": {
+    "n_users": 800,
+    "n_days": 45,
+    "seed": 42,
+    "core_rows": 60729,
+    "es_rows": 15183,
+    "cal_rows": 16267
+  },
+  "holdout_config": {
+    "n_users": 400,
+    "n_days": 30,
+    "seed": 1042,
+    "rows": 35947,
+    "fraud_rate": 0.01263
+  },
+  "versions": {
+    "python": "3.13.2",
+    "lightgbm": "4.6.0",
+    "sklearn": "1.9.0",
+    "numpy": "2.4.6",
+    "pandas": "2.3.3"
+  },
+  "best_by_pr_auc": "LightGBM V2 (29 feat, logloss, unweighted)",
+  "deployment_decision": "Retain deployed artifact a5c138cbc1af pending full-scale V2 promotion gate & live PostgreSQL/Redis parity sign-off.",
+  "results": [
+    {
+      "model": "LogisticRegression (V1, balanced)",
+      "feature_set": "v1.0 (15)",
+      "best_iteration": null,
+      "train_seconds": 0.2,
+      "roc_auc": 0.8603,
+      "pr_auc": 0.3398,
+      "recall_at_1pct_fpr": 0.4934,
+      "recall_at_5pct_fpr": 0.6322,
+      "alerts_per_1k_budget15": 33.88,
+      "precision_budget15": 0.2192,
+      "recall_budget15": 0.5881,
+      "f1_budget15": 0.3194,
+      "threshold_budget15": 0.025455,
+      "brier_raw": 0.112556,
+      "brier_isotonic": 0.010785,
+      "brier_sigmoid": 0.011211,
+      "ece_raw": 0.27848,
+      "ece_isotonic": 0.00801,
+      "ece_sigmoid": 0.00822,
+      "log_loss_raw": 0.39973,
+      "log_loss_isotonic": 0.05224,
+      "log_loss_sigmoid": 0.054,
+      "recall_by_attack_type": {
+        "card_testing": 0.809,
+        "account_takeover": 0.553,
+        "slow_drip": 0.026,
+        "spree": 0.25
+      }
+    },
+    {
+      "model": "LightGBM V1 (15 feat, spw)",
+      "feature_set": "v1.0 (15)",
+      "best_iteration": 345,
+      "train_seconds": 3.02,
+      "roc_auc": 0.9132,
+      "pr_auc": 0.6232,
+      "recall_at_1pct_fpr": 0.6718,
+      "recall_at_5pct_fpr": 0.7335,
+      "alerts_per_1k_budget15": 27.48,
+      "precision_budget15": 0.3219,
+      "recall_budget15": 0.7004,
+      "f1_budget15": 0.4411,
+      "threshold_budget15": 0.021898,
+      "brier_raw": 0.0144,
+      "brier_isotonic": 0.006327,
+      "brier_sigmoid": 0.006805,
+      "ece_raw": 0.03269,
+      "ece_isotonic": 0.00445,
+      "ece_sigmoid": 0.00501,
+      "log_loss_raw": 0.06437,
+      "log_loss_isotonic": 0.03483,
+      "log_loss_sigmoid": 0.03522,
+      "recall_by_attack_type": {
+        "card_testing": 0.948,
+        "account_takeover": 0.632,
+        "slow_drip": 0.104,
+        "spree": 0.295
+      }
+    },
+    {
+      "model": "LightGBM V2 (29 feat, ap, spw)",
+      "feature_set": "v2.0 (29)",
+      "best_iteration": 748,
+      "train_seconds": 11.49,
+      "roc_auc": 0.9193,
+      "pr_auc": 0.6523,
+      "recall_at_1pct_fpr": 0.6982,
+      "recall_at_5pct_fpr": 0.7863,
+      "alerts_per_1k_budget15": 35.61,
+      "precision_budget15": 0.2633,
+      "recall_budget15": 0.7423,
+      "f1_budget15": 0.3887,
+      "threshold_budget15": 0.010526,
+      "brier_raw": 0.005787,
+      "brier_isotonic": 0.005769,
+      "brier_sigmoid": 0.005842,
+      "ece_raw": 0.003,
+      "ece_isotonic": 0.0026,
+      "ece_sigmoid": 0.00272,
+      "log_loss_raw": 0.03569,
+      "log_loss_isotonic": 0.03208,
+      "log_loss_sigmoid": 0.03124,
+      "recall_by_attack_type": {
+        "card_testing": 0.962,
+        "account_takeover": 0.763,
+        "slow_drip": 0.052,
+        "spree": 0.614
+      }
+    },
+    {
+      "model": "LightGBM V2 (29 feat, logloss, unweighted)",
+      "feature_set": "v2.0 (29)",
+      "best_iteration": 160,
+      "train_seconds": 1.99,
+      "roc_auc": 0.9303,
+      "pr_auc": 0.6824,
+      "recall_at_1pct_fpr": 0.7511,
+      "recall_at_5pct_fpr": 0.8238,
+      "alerts_per_1k_budget15": 38.53,
+      "precision_budget15": 0.257,
+      "recall_budget15": 0.7841,
+      "f1_budget15": 0.3872,
+      "threshold_budget15": 0.006849,
+      "brier_raw": 0.006093,
+      "brier_isotonic": 0.005643,
+      "brier_sigmoid": 0.005537,
+      "ece_raw": 0.00394,
+      "ece_isotonic": 0.00173,
+      "ece_sigmoid": 0.00178,
+      "log_loss_raw": 0.02982,
+      "log_loss_isotonic": 0.03154,
+      "log_loss_sigmoid": 0.02909,
+      "recall_by_attack_type": {
+        "card_testing": 0.972,
+        "account_takeover": 0.868,
+        "slow_drip": 0.195,
+        "spree": 0.636
+      }
+    },
+    {
+      "model": "IsolationForest (V2 unsupervised)",
+      "feature_set": "v2.0 (29)",
+      "best_iteration": null,
+      "train_seconds": 2.23,
+      "roc_auc": 0.8664,
+      "pr_auc": 0.1797,
+      "recall_at_1pct_fpr": 0.2621,
+      "recall_at_5pct_fpr": 0.6211,
+      "alerts_per_1k_budget15": 18.25,
+      "precision_budget15": 0.2287,
+      "recall_budget15": 0.3304,
+      "f1_budget15": 0.2703,
+      "threshold_budget15": 0.031746,
+      "brier_raw": 0.053881,
+      "brier_isotonic": 0.011772,
+      "brier_sigmoid": 0.011909,
+      "ece_raw": 0.17731,
+      "ece_isotonic": 0.00948,
+      "ece_sigmoid": 0.00961,
+      "log_loss_raw": 0.22984,
+      "log_loss_isotonic": 0.06265,
+      "log_loss_sigmoid": 0.0612,
+      "recall_by_attack_type": {
+        "card_testing": 0.389,
+        "account_takeover": 0.5,
+        "slow_drip": 0.052,
+        "spree": 0.341
+      }
+    }
+  ],
+  "tradeoffs": {
+    "LogisticRegression (V1, balanced)": [
+      {
+        "threshold": 0.0047,
+        "tp": 283,
+        "fp": 1629,
+        "fn": 171,
+        "precision": 0.148,
+        "recall": 0.6233,
+        "alerts_per_1k": 53.19,
+        "expected_cost_inr": 776673.01
+      },
+      {
+        "threshold": 0.0076,
+        "tp": 276,
+        "fp": 1326,
+        "fn": 178,
+        "precision": 0.1723,
+        "recall": 0.6079,
+        "alerts_per_1k": 44.57,
+        "expected_cost_inr": 718382.39
+      },
+      {
+        "threshold": 0.0255,
+        "tp": 226,
+        "fp": 385,
+        "fn": 228,
+        "precision": 0.3699,
+        "recall": 0.4978,
+        "alerts_per_1k": 17.0,
+        "expected_cost_inr": 662619.36
+      },
+      {
+        "threshold": 0.1556,
+        "tp": 130,
+        "fp": 68,
+        "fn": 324,
+        "precision": 0.6566,
+        "recall": 0.2863,
+        "alerts_per_1k": 5.51,
+        "expected_cost_inr": 874938.9
+      },
+      {
+        "threshold": 0.2222,
+        "tp": 130,
+        "fp": 67,
+        "fn": 324,
+        "precision": 0.6599,
+        "recall": 0.2863,
+        "alerts_per_1k": 5.48,
+        "expected_cost_inr": 874688.9
+      }
+    ],
+    "LightGBM V1 (15 feat, spw)": [
+      {
+        "threshold": 0.0043,
+        "tp": 322,
+        "fp": 867,
+        "fn": 132,
+        "precision": 0.2708,
+        "recall": 0.7093,
+        "alerts_per_1k": 33.08,
+        "expected_cost_inr": 618591.32
+      },
+      {
+        "threshold": 0.0219,
+        "tp": 308,
+        "fp": 398,
+        "fn": 146,
+        "precision": 0.4363,
+        "recall": 0.6784,
+        "alerts_per_1k": 19.64,
+        "expected_cost_inr": 562382.69
+      },
+      {
+        "threshold": 0.0858,
+        "tp": 280,
+        "fp": 80,
+        "fn": 174,
+        "precision": 0.7778,
+        "recall": 0.6167,
+        "alerts_per_1k": 10.01,
+        "expected_cost_inr": 694365.87
+      },
+      {
+        "threshold": 0.7857,
+        "tp": 175,
+        "fp": 17,
+        "fn": 279,
+        "precision": 0.9115,
+        "recall": 0.3855,
+        "alerts_per_1k": 5.34,
+        "expected_cost_inr": 1078549.43
+      }
+    ],
+    "LightGBM V2 (29 feat, ap, spw)": [
+      {
+        "threshold": 0.001,
+        "tp": 369,
+        "fp": 2655,
+        "fn": 85,
+        "precision": 0.122,
+        "recall": 0.8128,
+        "alerts_per_1k": 84.12,
+        "expected_cost_inr": 997849.06
+      },
+      {
+        "threshold": 0.0032,
+        "tp": 369,
+        "fp": 2651,
+        "fn": 85,
+        "precision": 0.1222,
+        "recall": 0.8128,
+        "alerts_per_1k": 84.01,
+        "expected_cost_inr": 996849.06
+      },
+      {
+        "threshold": 0.0472,
+        "tp": 329,
+        "fp": 649,
+        "fn": 125,
+        "precision": 0.3364,
+        "recall": 0.7247,
+        "alerts_per_1k": 27.21,
+        "expected_cost_inr": 660890.56
+      },
+      {
+        "threshold": 0.1875,
+        "tp": 297,
+        "fp": 91,
+        "fn": 157,
+        "precision": 0.7655,
+        "recall": 0.6542,
+        "alerts_per_1k": 10.79,
+        "expected_cost_inr": 597578.56
+      },
+      {
+        "threshold": 0.875,
+        "tp": 229,
+        "fp": 26,
+        "fn": 225,
+        "precision": 0.898,
+        "recall": 0.5044,
+        "alerts_per_1k": 7.09,
+        "expected_cost_inr": 818085.37
+      }
+    ],
+    "LightGBM V2 (29 feat, logloss, unweighted)": [
+      {
+        "threshold": 0.0025,
+        "tp": 411,
+        "fp": 9315,
+        "fn": 43,
+        "precision": 0.0423,
+        "recall": 0.9053,
+        "alerts_per_1k": 270.56,
+        "expected_cost_inr": 2466889.15
+      },
+      {
+        "threshold": 0.0053,
+        "tp": 356,
+        "fp": 1034,
+        "fn": 98,
+        "precision": 0.2561,
+        "recall": 0.7841,
+        "alerts_per_1k": 38.67,
+        "expected_cost_inr": 558015.41
+      },
+      {
+        "threshold": 0.025,
+        "tp": 342,
+        "fp": 434,
+        "fn": 112,
+        "precision": 0.4407,
+        "recall": 0.7533,
+        "alerts_per_1k": 21.59,
+        "expected_cost_inr": 468474.17
+      },
+      {
+        "threshold": 0.6667,
+        "tp": 292,
+        "fp": 63,
+        "fn": 162,
+        "precision": 0.8225,
+        "recall": 0.6432,
+        "alerts_per_1k": 9.88,
+        "expected_cost_inr": 637535.41
+      },
+      {
+        "threshold": 0.8571,
+        "tp": 215,
+        "fp": 24,
+        "fn": 239,
+        "precision": 0.8996,
+        "recall": 0.4736,
+        "alerts_per_1k": 6.65,
+        "expected_cost_inr": 932970.88
+      },
+      {
+        "threshold": 1.0,
+        "tp": 70,
+        "fp": 6,
+        "fn": 384,
+        "precision": 0.9211,
+        "recall": 0.1542,
+        "alerts_per_1k": 2.11,
+        "expected_cost_inr": 1056766.33
+      }
+    ],
+    "IsolationForest (V2 unsupervised)": [
+      {
+        "threshold": 0.0048,
+        "tp": 322,
+        "fp": 3842,
+        "fn": 132,
+        "precision": 0.0773,
+        "recall": 0.7093,
+        "alerts_per_1k": 115.84,
+        "expected_cost_inr": 1144769.17
+      },
+      {
+        "threshold": 0.0286,
+        "tp": 150,
+        "fp": 507,
+        "fn": 304,
+        "precision": 0.2283,
+        "recall": 0.3304,
+        "alerts_per_1k": 18.28,
+        "expected_cost_inr": 417408.94
+      },
+      {
+        "threshold": 0.0914,
+        "tp": 126,
+        "fp": 384,
+        "fn": 328,
+        "precision": 0.2471,
+        "recall": 0.2775,
+        "alerts_per_1k": 14.19,
+        "expected_cost_inr": 412830.55
+      },
+      {
+        "threshold": 0.1111,
+        "tp": 21,
+        "fp": 57,
+        "fn": 433,
+        "precision": 0.2692,
+        "recall": 0.0463,
+        "alerts_per_1k": 2.17,
+        "expected_cost_inr": 618550.78
+      }
+    ]
+  },
+  "total_runtime_seconds": 59.34
+}

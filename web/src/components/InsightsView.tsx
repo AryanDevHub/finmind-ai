@@ -7,6 +7,7 @@ import { formatINR, formatWhen } from "@/lib/format";
 import { container, item } from "@/lib/motion";
 import { useAnomalies, useForecast, useRefreshAnalytics } from "@/lib/queries";
 import { ForecastChart } from "./charts/ForecastChart";
+import { PlanningWorkspace } from "./PlanningWorkspace";
 import { GlassCard } from "./ui/GlassCard";
 import { Skeleton } from "./ui/Skeleton";
 import { useToast } from "./ui/Toast";
@@ -30,6 +31,10 @@ export function InsightsView() {
           onClick={() => refresh.mutate(undefined, { onSuccess: () => toast.push({ tone: "info", title: "Recompute queued", body: "Results will appear in a few seconds." }), onError: () => toast.push({ tone: "warn", title: "Please wait a minute", body: "Recompute can run once per minute." }) })}>
           {refresh.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Recompute
         </button>
+      </motion.div>
+
+      <motion.div variants={item}>
+        <PlanningWorkspace />
       </motion.div>
 
       <GlassCard variants={item} spotlight={false} className="p-5">

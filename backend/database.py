@@ -27,7 +27,7 @@ import os
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from functools import lru_cache
 from typing import Any, Final
@@ -35,15 +35,19 @@ from typing import Any, Final
 from dotenv import load_dotenv
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
     Index,
+    Integer,
     MetaData,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     func,
@@ -175,6 +179,11 @@ async def agent_readonly_session(user_id: uuid.UUID, tz: str | None = None) -> A
             await session.execute(text(f"SET LOCAL ROLE {AGENT_DB_ROLE}"))
             yield session
         finally:
+            try:
+                await session.execute(text("SELECT set_config(:name, '', true)"), {"name": AGENT_USER_SETTING})
+                await session.execute(text("RESET ROLE"))
+            except Exception:
+                pass
             await trans.rollback()
 
 
@@ -193,11 +202,15 @@ class Base(DeclarativeBase):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'admin')", name="role_valid"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     username: Mapped[str] = mapped_column(String(50), unique=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
     hashed_password: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(16), default="user", server_default=text("'user'"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -311,6 +324,588 @@ class BankConnection(Base):
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     encrypted_consent_artifact: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuditLog(Base):
+    """Append-only security & privileged operations audit trail."""
+
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        CheckConstraint("outcome IN ('allowed', 'denied', 'succeeded', 'failed')", name="audit_outcome_valid"),
+        Index("ix_audit_logs_actor_created", "actor_user_id", text("created_at DESC")),
+        Index("ix_audit_logs_action_created", "action", text("created_at DESC")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    action: Mapped[str] = mapped_column(String(64))
+    resource_type: Mapped[str] = mapped_column(String(48))
+    resource_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    outcome: Mapped[str] = mapped_column(String(16))
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ───────────────────── Phase 2: Document Intelligence & Evidence Vault ────
+class FinancialDocument(Base):
+    __tablename__ = "financial_documents"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('UPLOADED', 'QUEUED', 'PROCESSING', 'REVIEW_REQUIRED', 'COMPLETED', 'FAILED', 'CANCELLED')",
+            name="doc_status_valid",
+        ),
+        Index("ix_financial_documents_user_created", "user_id", text("created_at DESC")),
+        Index("ix_financial_documents_user_sha256", "user_id", "sha256_hash"),
+        Index("ix_financial_documents_user_type_fy", "user_id", "doc_type", "financial_year"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    original_filename: Mapped[str] = mapped_column(String(160))
+    mime_type: Mapped[str] = mapped_column(String(80))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256_hash: Mapped[str] = mapped_column(String(64))
+    storage_key: Mapped[str] = mapped_column(String(256), unique=True)
+    page_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    doc_type: Mapped[str] = mapped_column(String(40), default="uncertain", server_default=text("'uncertain'"))
+    classification_confidence: Mapped[float] = mapped_column(Float, default=0.0, server_default=text("0"))
+    needs_type_confirmation: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    financial_year: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="UPLOADED", server_default=text("'UPLOADED'"))
+    ocr_status: Mapped[str] = mapped_column(String(32), default="not_required", server_default=text("'not_required'"))
+    parser_used: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    parser_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    is_synthetic_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    has_injection_warning: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    warnings_json: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    duplicate_of_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("financial_documents.id", ondelete="SET NULL"), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class DocumentVersion(Base):
+    __tablename__ = "document_versions"
+    __table_args__ = (
+        UniqueConstraint("document_id", "version_number", name="uq_document_versions_doc_ver"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("financial_documents.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    version_number: Mapped[int] = mapped_column(Integer, default=1)
+    sha256_hash: Mapped[str] = mapped_column(String(64))
+    storage_key: Mapped[str] = mapped_column(String(256))
+    parser_used: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    parser_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DocumentPage(Base):
+    __tablename__ = "document_pages"
+    __table_args__ = (
+        UniqueConstraint("version_id", "page_number", name="uq_document_pages_ver_page"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("financial_documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("document_versions.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    page_number: Mapped[int] = mapped_column(Integer)
+    text_content: Mapped[str] = mapped_column(Text, default="")
+    tables_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    has_images: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    rotation_degrees: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    is_scanned: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+
+
+class DocumentChunk(Base):
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        UniqueConstraint("version_id", "content_hash", name="uq_document_chunks_ver_hash"),
+        Index("ix_document_chunks_user_type_fy", "user_id", "doc_type", "financial_year"),
+        Index(
+            "ix_document_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("financial_documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("document_versions.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    page_number: Mapped[int] = mapped_column(Integer)
+    section_type: Mapped[str] = mapped_column(String(16), default="text")
+    doc_type: Mapped[str] = mapped_column(String(40))
+    financial_year: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    text_content: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    has_injection_warning: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM), nullable=True)
+
+
+class ExtractedFinancialFact(Base):
+    __tablename__ = "extracted_financial_facts"
+    __table_args__ = (
+        CheckConstraint(
+            "validation_status IN ('missing', 'extracted', 'confirmed', 'conflicting', 'rejected', 'unsupported')",
+            name="fact_validation_valid",
+        ),
+        CheckConstraint(
+            "confirmation_status IN ('unreviewed', 'confirmed', 'corrected', 'rejected')",
+            name="fact_confirmation_valid",
+        ),
+        Index("ix_extracted_facts_user_fy_key", "user_id", "financial_year", "field_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("financial_documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("document_versions.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    doc_type: Mapped[str] = mapped_column(String(40))
+    financial_year: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    field_key: Mapped[str] = mapped_column(String(64))
+    raw_value: Mapped[str] = mapped_column(String(300))
+    normalized_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    normalized_amount_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    normalized_text: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    normalized_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    extraction_method: Mapped[str] = mapped_column(String(40))
+    parser_version: Mapped[str] = mapped_column(String(40))
+    validation_status: Mapped[str] = mapped_column(String(20), default="extracted", server_default=text("'extracted'"))
+    validation_note: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    confirmation_status: Mapped[str] = mapped_column(String(20), default="unreviewed", server_default=text("'unreviewed'"))
+    user_corrected_value: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    confidence: Mapped[float] = mapped_column(Float, default=0.7, server_default=text("0.7"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class FactEvidence(Base):
+    __tablename__ = "fact_evidence"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    fact_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("extracted_financial_facts.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    page_number: Mapped[int] = mapped_column(Integer)
+    quote: Mapped[str] = mapped_column(String(500))
+    table_row: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    table_col: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    char_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    char_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class FinancialProfile(Base):
+    __tablename__ = "financial_profiles"
+    __table_args__ = (
+        UniqueConstraint("user_id", "financial_year", name="uq_financial_profiles_user_fy"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    financial_year: Mapped[str] = mapped_column(String(16))
+    confirmed_facts_json: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ReconciliationFinding(Base):
+    __tablename__ = "reconciliation_findings"
+    __table_args__ = (
+        CheckConstraint("severity IN ('info', 'warning', 'high', 'critical')", name="finding_severity_valid"),
+        CheckConstraint("resolution_status IN ('open', 'resolved', 'dismissed')", name="finding_resolution_valid"),
+        Index("ix_reconciliation_findings_user_status", "user_id", "resolution_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    finding_type: Mapped[str] = mapped_column(String(64))
+    severity: Mapped[str] = mapped_column(String(16))
+    field_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    financial_year: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    computed_difference: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    explanation: Mapped[str] = mapped_column(Text)
+    suggested_action: Mapped[str] = mapped_column(Text)
+    resolution_status: Mapped[str] = mapped_column(String(16), default="open", server_default=text("'open'"))
+    resolution_note: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    referenced_fact_ids: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    referenced_doc_ids: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    evidence_quotes: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ExtractionJob(Base):
+    __tablename__ = "extraction_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('UPLOADED', 'QUEUED', 'PROCESSING', 'REVIEW_REQUIRED', 'COMPLETED', 'FAILED', 'CANCELLED')",
+            name="job_status_valid",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("financial_documents.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(24), default="QUEUED", server_default=text("'QUEUED'"))
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    error_message: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ───────────────────── Phase 3: Tax Knowledge Base & Calculation History ──
+class TaxKnowledgeDocument(Base):
+    """Public, versioned, reviewed tax legislation/rule metadata (separate from private user data)."""
+
+    __tablename__ = "tax_knowledge_documents"
+    __table_args__ = (
+        CheckConstraint(
+            "verification_status IN ('verified_summary', 'historical', 'requires_review', 'superseded')",
+            name="kb_status_valid",
+        ),
+        Index("ix_tax_kb_docs_period_status", "tax_period", "verification_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    doc_key: Mapped[str] = mapped_column(String(80), unique=True)
+    title: Mapped[str] = mapped_column(String(240))
+    issuing_authority: Mapped[str] = mapped_column(String(160))
+    source_url: Mapped[str] = mapped_column(String(512))
+    legislation: Mapped[str] = mapped_column(String(200))
+    section_ref: Mapped[str] = mapped_column(String(120))
+    tax_period: Mapped[str] = mapped_column(String(24))
+    effective_from: Mapped[str] = mapped_column(String(16))
+    effective_to: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    content_checksum: Mapped[str] = mapped_column(String(64))
+    parser_version: Mapped[str] = mapped_column(String(48))
+    verification_status: Mapped[str] = mapped_column(String(24))
+    superseded_by_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TaxKnowledgeChunk(Base):
+    """Chunked public tax knowledge with optional pgvector HNSW embedding (never stores user data)."""
+
+    __tablename__ = "tax_knowledge_chunks"
+    __table_args__ = (
+        UniqueConstraint("document_id", "content_hash", name="uq_tax_kb_chunks_doc_hash"),
+        Index(
+            "ix_tax_kb_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tax_knowledge_documents.id", ondelete="CASCADE"), index=True)
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    tax_period: Mapped[str] = mapped_column(String(24), index=True)
+    section_ref: Mapped[str] = mapped_column(String(120))
+    text_content: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM), nullable=True)
+
+
+class TaxCalculationRecord(Base):
+    """Tenant-isolated immutable audit snapshots of deterministic tax calculations."""
+
+    __tablename__ = "tax_calculation_records"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('computed', 'incomplete', 'unsupported', 'requires_review')",
+            name="tax_calc_status_valid",
+        ),
+        CheckConstraint(
+            "regime IN ('new', 'old', 'comparison')",
+            name="tax_calc_regime_valid",
+        ),
+        Index("ix_tax_calc_records_user_fy_created", "user_id", "financial_year", text("created_at DESC")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    calculation_id: Mapped[str] = mapped_column(String(48), index=True)
+    financial_year: Mapped[str] = mapped_column(String(16))
+    rule_id: Mapped[str] = mapped_column(String(64))
+    rule_version: Mapped[str] = mapped_column(String(32))
+    regime: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(24))
+    total_tax_liability: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    input_snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    result_snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ───────────────────── Phase 4: Unified Agent Memory & Traces ─────────────
+class AgentConversation(Base):
+    __tablename__ = "agent_conversations"
+    __table_args__ = (
+        Index("ix_agent_convs_user_updated", "user_id", text("updated_at DESC")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(120))
+    active_financial_year: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    active_document_ids: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    summary_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AgentMessage(Base):
+    __tablename__ = "agent_messages"
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'assistant', 'system')", name="agent_msg_role_valid"),
+        CheckConstraint("origin IN ('user_statement', 'model_explanation', 'verified_tool')", name="agent_msg_origin_valid"),
+        Index("ix_agent_msgs_conv_created", "conversation_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("agent_conversations.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    role: Mapped[str] = mapped_column(String(16))
+    origin: Mapped[str] = mapped_column(String(24), default="user_statement")
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('completed', 'partial', 'clarification_required', 'refused', 'failed', 'cancelled', 'unavailable')",
+            name="agent_run_status_valid",
+        ),
+        Index("ix_agent_runs_user_created", "user_id", text("created_at DESC")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[str] = mapped_column(String(48), unique=True)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("agent_conversations.id", ondelete="SET NULL"), nullable=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    execution_mode: Mapped[str] = mapped_column(String(24))
+    status: Mapped[str] = mapped_column(String(32))
+    agent_version: Mapped[str] = mapped_column(String(24))
+    prompt_version: Mapped[str] = mapped_column(String(24))
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    verification_passed: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentToolExecution(Base):
+    __tablename__ = "agent_tool_executions"
+    __table_args__ = (
+        Index("ix_agent_tool_exec_run", "run_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[str] = mapped_column(String(48))
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tool_name: Mapped[str] = mapped_column(String(64))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    duration_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    row_count: Mapped[int] = mapped_column(Integer, default=0)
+    error_code: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentFeedback(Base):
+    __tablename__ = "agent_feedback"
+    __table_args__ = (
+        CheckConstraint("rating IN ('up', 'down')", name="agent_fb_rating_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[str] = mapped_column(String(48), index=True)
+    rating: Mapped[str] = mapped_column(String(8))
+    note: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ───────────────────── Phase 5: Financial Planning & Insights ─────────────
+class FinancialGoal(Base):
+    __tablename__ = "financial_goals"
+    __table_args__ = (
+        CheckConstraint("priority IN ('essential', 'high', 'medium', 'low')", name="goal_priority_valid"),
+        Index("ix_financial_goals_user_priority", "user_id", "priority"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(100))
+    category: Mapped[str] = mapped_column(String(32))
+    target_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    allocated_balance: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    planned_monthly_contribution: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    expected_annual_return_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0"))
+    priority: Mapped[str] = mapped_column(String(16), default="medium")
+    status: Mapped[str] = mapped_column(String(24), default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class RecurringTransactionPattern(Base):
+    __tablename__ = "recurring_transaction_patterns"
+    __table_args__ = (
+        UniqueConstraint("user_id", "pattern_key", name="uq_recurring_user_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    pattern_key: Mapped[str] = mapped_column(String(48))
+    merchant_normalized: Mapped[str] = mapped_column(String(64))
+    direction: Mapped[str] = mapped_column(String(16))
+    cadence: Mapped[str] = mapped_column(String(16))
+    average_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    category: Mapped[str] = mapped_column(String(40))
+    classification: Mapped[str] = mapped_column(String(32))
+    user_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    last_seen_date: Mapped[date] = mapped_column(Date)
+    next_expected_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class LoanProfile(Base):
+    __tablename__ = "loan_profiles"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(80))
+    principal: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    annual_interest_rate_pct: Mapped[Decimal] = mapped_column(Numeric(6, 3))
+    tenure_months: Mapped[int] = mapped_column(Integer)
+    extra_monthly_payment: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SavedFinancialScenario(Base):
+    __tablename__ = "saved_financial_scenarios"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(120))
+    input_json: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    result_json: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FinancialInsight(Base):
+    __tablename__ = "financial_insights"
+    __table_args__ = (
+        CheckConstraint("severity IN ('info', 'warning', 'high', 'critical')", name="insight_severity_valid"),
+        CheckConstraint("resolution_status IN ('open', 'snoozed', 'dismissed', 'resolved')", name="insight_resolution_valid"),
+        UniqueConstraint("user_id", "fingerprint", name="uq_financial_insights_user_fp"),
+        Index("ix_financial_insights_user_status", "user_id", "resolution_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    fingerprint: Mapped[str] = mapped_column(String(48))
+    event_type: Mapped[str] = mapped_column(String(48))
+    severity: Mapped[str] = mapped_column(String(16))
+    period_label: Mapped[str] = mapped_column(String(16))
+    impact_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    title: Mapped[str] = mapped_column(String(160))
+    explanation: Mapped[str] = mapped_column(Text)
+    suggested_action: Mapped[str] = mapped_column(Text)
+    evidence_ids_json: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    resolution_status: Mapped[str] = mapped_column(String(16), default="open")
+    snoozed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class NotificationPreference(Base):
+    __tablename__ = "notification_preferences"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    min_severity: Mapped[str] = mapped_column(String(16), default="warning")
+    cooldown_hours: Mapped[int] = mapped_column(Integer, default=72)
+    muted_event_types_json: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class RiskAlertFeedback(Base):
+    __tablename__ = "risk_alert_feedback"
+    __table_args__ = (
+        CheckConstraint(
+            "feedback_status IN ('recognized', 'unrecognized', 'false_alert', 'needs_review', 'unresolved')",
+            name="risk_feedback_status_valid",
+        ),
+        CheckConstraint(
+            "risk_level IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL', 'UNSCORED')",
+            name="risk_feedback_level_valid",
+        ),
+        UniqueConstraint("user_id", "transaction_id", name="uq_risk_feedback_user_tx"),
+        Index("ix_risk_alert_feedback_user_status", "user_id", "feedback_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    transaction_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("transactions.id", ondelete="CASCADE"))
+    model_version: Mapped[str] = mapped_column(String(64))
+    fraud_score: Mapped[float] = mapped_column(Float)
+    risk_level: Mapped[str] = mapped_column(String(16))
+    feedback_status: Mapped[str] = mapped_column(String(24), default="unresolved")
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MlModelRegistryEntry(Base):
+    __tablename__ = "ml_model_registry"
+    __table_args__ = (
+        CheckConstraint("status IN ('candidate', 'validated', 'active', 'archived')", name="ml_registry_status_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    model_id: Mapped[str] = mapped_column(String(64))
+    model_version: Mapped[str] = mapped_column(String(64), unique=True)
+    feature_schema_version: Mapped[str] = mapped_column(String(24))
+    policy_version: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16), default="candidate")
+    artifact_checksums_json: Mapped[dict[str, str]] = mapped_column(JSONB)
+    metrics_json: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    promoted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DriftReportRecord(Base):
+    __tablename__ = "ml_drift_reports"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('insufficient_data', 'stable', 'data_drift_detected', 'score_shift_detected')",
+            name="ml_drift_status_valid",
+        ),
+        Index("ix_ml_drift_reports_generated", "generated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    model_version: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32))
+    reference_n: Mapped[int] = mapped_column(Integer)
+    current_n: Mapped[int] = mapped_column(Integer)
+    score_psi: Mapped[float | None] = mapped_column(Float, nullable=True)
+    report_json: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 def spent_subquery(start: datetime, end: datetime):

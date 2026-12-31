@@ -1,0 +1,6 @@
+# Minimal Celery/Redis worker dependencies for the isolated `de_worker` container (Phase 8 / Phase 7 fix #21).
+# Keeps FastAPI, torch, sentence-transformers, LightGBM, and ONNX OUT of the Data Engineering image.
+celery[redis]>=5.4.0,<6.0.0
+redis>=5.0.0,<6.0.0
+python-dotenv>=1.0.0
+pydantic-settings>=2.3.0

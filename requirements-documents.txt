@@ -1,0 +1,19 @@
+# Optional Phase 2 / 2.1 digital PDF parsing dependencies (kept separate from lean API image)
+# Install: pip install -r requirements-documents.txt
+
+# Mature maintained digital PDF parser (BSD-3-Clause, pure Python)
+pypdf>=5.0,<7.0
+
+# Coordinate-aware table extraction for digital PDFs (MIT, built on pdfminer.six)
+pdfplumber>=0.11,<1.0
+
+# ── Isolated OCR Engines (install ONLY inside a dedicated OCR worker image/env) ──
+# Option A (lightweight CPU OCR, Apache-2.0 wrapper + system tesseract binary):
+#   pip install pytesseract>=0.3.13 Pillow>=10.0 pdf2image>=1.17
+#   (also install OS packages: tesseract-ocr, poppler-utils)
+#
+# Option B (CPU mobile OCR, Apache-2.0, ~1-3 GB RAM):
+#   pip install paddlepaddle paddleocr
+#
+# Option C (heavy layout/table/OCR, MIT, ~8-16 GB RAM + ~5 GB model weights):
+#   pip install docling --extra-index-url https://download.pytorch.org/whl/cpu

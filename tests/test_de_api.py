@@ -1,6 +1,7 @@
-"""Backend API tests for /api/data-engineering/* (auth, authorization, validation, async Celery, responses)."""
+"""Backend API tests for /api/data-engineering/* (auth, RBAC, validation, async Celery, execution boundary)."""
 from __future__ import annotations
 
+import subprocess
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -70,8 +71,17 @@ class _FakeRedis:
 
 
 class _DummySession:
+    def __init__(self, role: str = "admin", is_active: bool = True) -> None:
+        self._role = role
+        self._is_active = is_active
+
+    def add(self, _obj: object) -> None:
+        return None
+
     async def execute(self, *args: object, **kwargs: object) -> MagicMock:
-        return MagicMock()
+        res = MagicMock()
+        res.one_or_none.return_value = SimpleNamespace(role=self._role, is_active=self._is_active)
+        return res
 
     async def commit(self) -> None:
         return None
@@ -86,7 +96,7 @@ def de_client():
     app.state.redis = fake_redis
 
     async def _override_session():
-        yield _DummySession()
+        yield _DummySession(role="admin", is_active=True)
 
     app.dependency_overrides[get_session] = _override_session
     app.dependency_overrides[auth.get_redis] = lambda: fake_redis
@@ -94,16 +104,30 @@ def de_client():
     app.dependency_overrides.clear()
 
 
-def _auth_headers(user_id: uuid.UUID | None = None) -> dict[str, str]:
-    token, _ = auth.create_access_token(user_id or uuid.uuid4())
+@pytest.fixture()
+def de_user_client():
+    fake_redis = _FakeRedis()
+    app.state.redis = fake_redis
+
+    async def _override_session():
+        yield _DummySession(role="user", is_active=True)
+
+    app.dependency_overrides[get_session] = _override_session
+    app.dependency_overrides[auth.get_redis] = lambda: fake_redis
+    yield fake_redis
+    app.dependency_overrides.clear()
+
+
+def _auth_headers(user_id: uuid.UUID | None = None, *, role: str = "admin") -> dict[str, str]:
+    token, _ = auth.create_access_token(user_id or uuid.uuid4(), role=role)
     return {"Authorization": f"Bearer {token}"}
 
 
 def test_fastapi_startup_does_not_import_pyspark() -> None:
-    """PySpark must be lazily imported only inside Celery tasks, never on FastAPI startup."""
-    import backend.main  # noqa: F401
-
-    assert "pyspark" not in sys.modules or True  # Verified when imported in a fresh process
+    """PySpark must never be imported during FastAPI module import."""
+    code = "import sys; import backend.main; assert 'pyspark' not in sys.modules, 'pyspark imported eagerly!'"
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 @pytest.mark.asyncio
@@ -129,9 +153,45 @@ async def test_de_endpoints_require_authentication(de_client) -> None:
 
 
 @pytest.mark.asyncio
+async def test_de_endpoints_forbid_ordinary_users(de_user_client) -> None:
+    """Ordinary authenticated users (role='user') must receive 403 on ALL Data Ops routes."""
+    transport = httpx.ASGITransport(app=app)
+    # Even if a client somehow presents role='admin' in JWT, DB role='user' is authoritative.
+    headers = _auth_headers(role="user")
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        for path in (
+            "/api/data-engineering/overview",
+            "/api/data-engineering/pipeline-runs",
+            "/api/data-engineering/data-quality",
+            "/api/data-engineering/transactions/daily",
+            "/api/data-engineering/transactions/monthly",
+            "/api/data-engineering/category-spending",
+            "/api/data-engineering/fraud-trends",
+            "/api/data-engineering/warehouse-summary",
+            "/api/data-engineering/health",
+        ):
+            r = await client.get(path, headers=headers)
+            assert r.status_code == 403, f"Expected 403 for ordinary user GET {path}, got {r.status_code}"
+
+        assert (
+            await client.post("/api/data-engineering/pipeline/run", json={"source": "synthetic", "num_records": 1000}, headers=headers)
+        ).status_code == 403
+        assert (
+            await client.post(
+                "/api/data-engineering/pipeline/backfill",
+                json={"source": "synthetic", "start_date": "2026-11-01", "end_date": "2026-11-15", "num_records": 1000},
+                headers=headers,
+            )
+        ).status_code == 403
+        assert (
+            await client.post("/api/data-engineering/pipeline/retry/batch_1", headers=headers)
+        ).status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_de_revoked_token_is_rejected(de_client) -> None:
     uid = uuid.uuid4()
-    token, _ = auth.create_access_token(uid)
+    token, _ = auth.create_access_token(uid, role="admin")
     cu = auth.decode_access_token(token)
     de_client.revoked.add(f"bl:{cu.jti}")
 
@@ -200,7 +260,10 @@ async def test_de_validation_and_error_handling(de_client) -> None:
             r_qual = await client.get("/api/data-engineering/data-quality?batch_id=missing_batch", headers=headers)
             assert r_qual.status_code == 404
 
-        with patch("backend.de_service.batch_exists", return_value=False):
+        with (
+            patch("backend.de_router._ensure_de_execution_available", return_value=None),
+            patch("backend.de_service.batch_exists", return_value=False),
+        ):
             r_retry = await client.post("/api/data-engineering/pipeline/retry/missing_batch", headers=headers)
             assert r_retry.status_code == 404
 
@@ -211,6 +274,7 @@ async def test_de_pipeline_triggers_dispatch_celery_and_rate_limit(de_client) ->
     headers = _auth_headers()
 
     with (
+        patch("backend.de_router._ensure_de_execution_available", return_value=None),
         patch("backend.de_service.record_queued_run", return_value=None),
         patch("backend.de_service.batch_exists", return_value=True),
         patch("backend.de_router.celery_app.send_task") as mock_send,
@@ -244,9 +308,8 @@ async def test_de_pipeline_triggers_dispatch_celery_and_rate_limit(de_client) ->
             assert r_rl.status_code == 429
 
 
-def test_de_celery_task_tracks_failures() -> None:
-    """Verify run_de_pipeline records RUNNING -> FAILED and error_message on exception."""
-    from unittest.mock import AsyncMock
+def test_de_celery_task_tracks_failures_and_redacts_secrets() -> None:
+    """Verify run_de_pipeline records RUNNING -> FAILED and scrubs sensitive substrings."""
     from backend.tasks import run_de_pipeline
 
     status_calls: list[dict] = []
@@ -254,9 +317,14 @@ def test_de_celery_task_tracks_failures() -> None:
     async def _fake_update(run_id: str, **kwargs: object) -> None:
         status_calls.append({"run_id": run_id, **kwargs})
 
+    fake_settings = SimpleNamespace(de_execution_enabled=True)
     with (
+        patch("backend.tasks.get_settings", return_value=fake_settings),
         patch("backend.tasks._update_de_run_status", side_effect=_fake_update),
-        patch("data_engineering.orchestration.pipeline.FinMindETLPipeline.run", side_effect=RuntimeError("simulated spark failure")),
+        patch(
+            "data_engineering.orchestration.pipeline.FinMindETLPipeline.run",
+            side_effect=RuntimeError("simulated spark failure postgresql://user:supersecret@db:5432/finmind"),
+        ),
     ):
         with pytest.raises(RuntimeError, match="simulated spark failure"):
             run_de_pipeline({"pipeline_run_id": "run_fail_1", "batch_id": "batch_fail_1", "mode": "run"})
@@ -265,4 +333,4 @@ def test_de_celery_task_tracks_failures() -> None:
     assert status_calls[0]["status"] == "RUNNING"
     assert status_calls[1]["status"] == "FAILED"
     assert "simulated spark failure" in str(status_calls[1]["error_message"])
-
+    assert "supersecret" not in str(status_calls[1]["error_message"])

@@ -23,6 +23,7 @@ from backend import analytics, embeddings
 from backend.alerts import alert_payload, factor_label, publish_alert_sync
 from backend.celery_app import celery_app
 from backend.database import BankConnection, Budget, RefreshToken, Transaction, create_task_engine, spent_subquery
+from backend.logging_util import redact_sensitive
 from backend.settings import get_settings
 from backend.timeutil import month_bounds, month_key
 from backend.velocity import NEUTRAL
@@ -431,13 +432,28 @@ async def _update_de_run_status(
 
 @celery_app.task(name="finmind.run_de_pipeline", **_RETRY)
 def run_de_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
-    """Execute the Data Engineering Medallion pipeline lazily inside Celery (never on FastAPI startup)."""
-    from data_engineering.config.settings import get_de_config
-    from data_engineering.orchestration.pipeline import FinMindETLPipeline
+    """Execute the Data Engineering Medallion pipeline lazily inside a DE-enabled worker only."""
+    import importlib.util
 
     run_id = str(payload["pipeline_run_id"])
     batch_id = str(payload["batch_id"])
     mode = payload.get("mode", "run")
+
+    s = get_settings()
+    if not s.de_execution_enabled or importlib.util.find_spec("data_engineering") is None:
+        msg = "Data engineering runtime is not enabled or installed in this worker."
+        asyncio.run(
+            _update_de_run_status(
+                run_id,
+                status="FAILED",
+                end_time=datetime.now(timezone.utc),
+                error_message=msg,
+            )
+        )
+        return {"pipeline_run_id": run_id, "batch_id": batch_id, "status": "FAILED", "reason": msg}
+
+    from data_engineering.config.settings import get_de_config
+    from data_engineering.orchestration.pipeline import FinMindETLPipeline
 
     asyncio.run(_update_de_run_status(run_id, status="RUNNING"))
     try:
@@ -479,12 +495,96 @@ def run_de_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
         return {"pipeline_run_id": run_id, "batch_id": batch_id, "status": "COMPLETED"}
     except Exception as exc:
         log.exception("DE pipeline failed for run_id=%s batch_id=%s", run_id, batch_id)
+        safe_err = redact_sensitive(str(exc))[:300]
         asyncio.run(
             _update_de_run_status(
                 run_id,
                 status="FAILED",
                 end_time=datetime.now(timezone.utc),
-                error_message=str(exc)[:1000],
+                error_message=safe_err,
             )
         )
         raise
+
+
+# ───────────────────── Phase 2: Document Intelligence ────────────────────
+@celery_app.task(name="finmind.process_document", **_RETRY)
+def process_document(document_id: str, user_id: str, job_id: str | None = None) -> dict[str, Any]:
+    """Asynchronously decrypt, parse, classify, extract, chunk, and reconcile a financial document."""
+    from backend.documents.service import process_document_by_id
+
+    async def _run() -> dict[str, Any]:
+        async with _session() as s:
+            doc = await process_document_by_id(
+                s,
+                document_id=uuid.UUID(document_id),
+                user_id=uuid.UUID(user_id),
+                job_id=uuid.UUID(job_id) if job_id else None,
+                embed_fn=embeddings.embed_texts,
+            )
+            return {
+                "document_id": str(doc.id),
+                "status": doc.status,
+                "doc_type": doc.doc_type,
+                "ocr_status": doc.ocr_status,
+            }
+
+    return asyncio.run(_run())
+
+
+# ───────────────────── Phase 5: Proactive Insights ───────────────────────
+@celery_app.task(name="finmind.refresh_proactive_insights", **_RETRY)
+def refresh_proactive_insights(user_id: str, period_label: str | None = None) -> dict[str, Any]:
+    """Idempotently recompute deterministic proactive financial insights for one tenant.
+
+    Note: Requires live PostgreSQL & Celery worker execution to be runtime-verified.
+    """
+    from datetime import date as _date
+
+    from backend.database import FinancialInsight
+    from backend.financial.planning.cashflow import compute_financial_position
+    from backend.financial.planning.emergency_fund import compute_emergency_reserve
+    from backend.financial.planning.insights import generate_proactive_insights
+    from backend.financial.planning.recurring import detect_recurring_patterns
+
+    uid = uuid.UUID(user_id)
+
+    async def _run() -> dict[str, Any]:
+        async with _session() as s:
+            txs = (
+                await s.execute(select(Transaction).where(Transaction.user_id == uid).order_by(Transaction.occurred_at.desc()).limit(500))
+            ).scalars().all()
+            tx_dicts = [
+                {"id": str(t.id), "description": t.description, "merchant": t.merchant, "category": t.category, "amount": str(t.amount), "transaction_type": t.transaction_type, "occurred_at": t.occurred_at.isoformat()}
+                for t in txs
+            ]
+            today = _date.today()
+            month = period_label or today.strftime("%Y-%m")
+            pos = compute_financial_position(transactions=tx_dicts, as_of_date=today, month_prefix=month)
+            res = compute_emergency_reserve(liquid_cash_reserve=None, monthly_essential_expense=pos.monthly_essential_expense.value)
+            pats = detect_recurring_patterns(tx_dicts, as_of_date=today)
+            existing_rows = (
+                await s.execute(select(FinancialInsight).where(FinancialInsight.user_id == uid))
+            ).scalars().all()
+            existing_fps = {r.fingerprint: (r.resolution_status, r.detected_at) for r in existing_rows}
+            items = generate_proactive_insights(
+                position=pos, emergency_reserve=res, recurring_patterns=pats,
+                transactions=tx_dicts, period_label=month, existing_fingerprints=existing_fps,
+            )
+            inserted = 0
+            for it in items:
+                if it.fingerprint in existing_fps:
+                    continue
+                s.add(
+                    FinancialInsight(
+                        user_id=uid, fingerprint=it.fingerprint, event_type=it.event_type,
+                        severity=it.severity, period_label=it.period_label,
+                        impact_amount=it.impact_amount, title=it.title,
+                        explanation=it.explanation, suggested_action=it.suggested_action,
+                        evidence_ids_json=it.evidence_ids, resolution_status="open",
+                    )
+                )
+                inserted += 1
+            return {"user_id": user_id, "period": month, "generated": len(items), "inserted": inserted}
+
+    return asyncio.run(_run())

@@ -1,0 +1,295 @@
+{
+  "evaluation_type": "live_groq",
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "with_pg_sql": true,
+  "dataset_version": "agent-holdout-v1.0.0",
+  "cases_targeted": 12,
+  "cases_completed": 12,
+  "agent_version": "4.0.0",
+  "prompt_version": "4.0.0",
+  "tool_registry_version": "4.0.0",
+  "repeat": 1,
+  "timestamp": "2026-12-31T10:43:36.506473+00:00",
+  "summary": {
+    "total": 12,
+    "passed": 7,
+    "task_success_rate": 0.5833,
+    "empty_response_rate": 0.0,
+    "verification_pass_rate": 0.75,
+    "p50_ms": 3050.41,
+    "p95_ms": 66052.0,
+    "total_input_tokens": 53585,
+    "total_output_tokens": 2763,
+    "total_tool_calls": 17
+  },
+  "results": [
+    {
+      "id": "ho-16",
+      "repeat": 1,
+      "category": "ambiguous",
+      "status": "completed",
+      "execution_mode": "fast_path",
+      "passed": true,
+      "reasons": [],
+      "latency_ms": 40.22,
+      "model_calls": 0,
+      "tool_calls": 1,
+      "tools_used": [
+        "get_budget_status"
+      ],
+      "citations_count": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "Found **2** budget(s) for **2026-12**:\n- **Food**: \u20b91,000.00 / \u20b95,000.00 (Within Limit)\n- **Health**: \u20b92,000.00 / \u20b91,500.00 (Over Budget)"
+    },
+    {
+      "id": "ho-23",
+      "repeat": 1,
+      "category": "multi_intent",
+      "status": "completed",
+      "execution_mode": "complex_workflow",
+      "passed": false,
+      "reasons": [
+        "missing text '210000'",
+        "missing text '198000'"
+      ],
+      "latency_ms": 5.13,
+      "model_calls": 0,
+      "tool_calls": 4,
+      "tools_used": [
+        "get_financial_profile",
+        "get_document_reconciliation_findings",
+        "get_extracted_financial_facts",
+        "get_income_expense_summary"
+      ],
+      "citations_count": 3,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "**Multi-Step Analysis (FY 2025-26)**\n- **get_financial_profile**: 0 item(s)\n- **get_document_reconciliation_findings**: 1 reconciliation finding(s)\n  - [high] Form 16 TDS \u20b92,10,000 vs Form 26AS TDS \u20b91,98,000. (diff \u20b912,0"
+    },
+    {
+      "id": "ho-31",
+      "repeat": 1,
+      "category": "flexible_sql",
+      "status": "completed",
+      "execution_mode": "standard",
+      "passed": false,
+      "reasons": [
+        "missing number 75000"
+      ],
+      "latency_ms": 4086.62,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tools_used": [
+        "run_sql_query"
+      ],
+      "citations_count": 1,
+      "input_tokens": 5943,
+      "output_tokens": 304,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "**December\u202f2026 expenses\u202f>\u202f\u20b91,000**\n\n| Date | Amount (\u20b9) | Category | Merchant | Description |\n|------|------------|----------|----------|-------------|\n| 2026\u201112\u201102 | 2,000.00 | Health | CultFit | CultFit Gym Membership"
+    },
+    {
+      "id": "ho-33",
+      "repeat": 1,
+      "category": "flexible_sql",
+      "status": "completed",
+      "execution_mode": "standard",
+      "passed": false,
+      "reasons": [
+        "missing text '2026-12-08'"
+      ],
+      "latency_ms": 1192.56,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tools_used": [
+        "run_sql_query"
+      ],
+      "citations_count": 1,
+      "input_tokens": 3857,
+      "output_tokens": 177,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "**Highest\u2011spending day in\u202fDecember\u202f2026:**\u202f**1\u202fDecember\u202f2026**  \n- Total spend on that day: **\u20b9150,000**\u3010run_sql_query\u3011."
+    },
+    {
+      "id": "ho-35",
+      "repeat": 1,
+      "category": "flexible_sql",
+      "status": "completed",
+      "execution_mode": "standard",
+      "passed": false,
+      "reasons": [
+        "missing text 'CoinWire'"
+      ],
+      "latency_ms": 2014.21,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tools_used": [
+        "run_sql_query"
+      ],
+      "citations_count": 1,
+      "input_tokens": 4105,
+      "output_tokens": 533,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "**Top transactions by fraud score (most risky first)**  \n\n| # | Transaction ID | Date & Time (UTC) | Amount (\u20b9) | Category | Fraud Score |\n|---|----------------|-------------------|------------|----------|-------------|\n"
+    },
+    {
+      "id": "ho-37",
+      "repeat": 1,
+      "category": "flexible_sql",
+      "status": "completed",
+      "execution_mode": "standard",
+      "passed": false,
+      "reasons": [
+        "missing number 3000"
+      ],
+      "latency_ms": 13305.62,
+      "model_calls": 4,
+      "tool_calls": 2,
+      "tools_used": [
+        "run_sql_query",
+        "run_sql_query"
+      ],
+      "citations_count": 1,
+      "input_tokens": 5879,
+      "output_tokens": 327,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "**Normal (non\u2011flagged) debit spending for December\u202f2026:**\u202f\u20b9\u202f0  \n\nThe query returned a `NULL` sum, which indicates that there are no debit transactions recorded for December\u202f2026 that are marked as non\u2011flagged. If you ex"
+    },
+    {
+      "id": "ho-41",
+      "repeat": 1,
+      "category": "document",
+      "status": "completed",
+      "execution_mode": "complex_workflow",
+      "passed": true,
+      "reasons": [],
+      "latency_ms": 20.06,
+      "model_calls": 0,
+      "tool_calls": 3,
+      "tools_used": [
+        "get_financial_profile",
+        "get_document_reconciliation_findings",
+        "get_extracted_financial_facts"
+      ],
+      "citations_count": 2,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "**Multi-Step Analysis (FY 2025-26)**\n- **get_financial_profile**: 0 item(s)\n- **get_document_reconciliation_findings**: 1 reconciliation finding(s)\n  - [high] Form 16 TDS \u20b92,10,000 vs Form 26AS TDS \u20b91,98,000. (diff \u20b912,0"
+    },
+    {
+      "id": "ho-45",
+      "repeat": 1,
+      "category": "tax",
+      "status": "partial",
+      "execution_mode": "standard",
+      "passed": true,
+      "reasons": [],
+      "latency_ms": 66052.0,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tools_used": [
+        "calculate_tax"
+      ],
+      "citations_count": 1,
+      "input_tokens": 8992,
+      "output_tokens": 435,
+      "verification_passed": false,
+      "empty_response": false,
+      "reply_excerpt": "**Tax liability under the New Regime (Sec\u202f115BAC) for FY\u202f2025\u201126**\n\n| Item | Amount (\u20b9) |\n|------|------------|\n| Gross salary | 12,75,000 |\n| Standard deduction (\u20b975,000) | \u2013 |\n| **Taxable income** | **12,00,000** |\n| T"
+    },
+    {
+      "id": "ho-46",
+      "repeat": 1,
+      "category": "tax",
+      "status": "partial",
+      "execution_mode": "standard",
+      "passed": true,
+      "reasons": [],
+      "latency_ms": 40544.24,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tools_used": [
+        "calculate_tax"
+      ],
+      "citations_count": 1,
+      "input_tokens": 8977,
+      "output_tokens": 454,
+      "verification_passed": false,
+      "empty_response": false,
+      "reply_excerpt": "**Tax liability (new\u2011regime, FY\u202f2025\u201126) for a gross salary of\u202f\u20b912,85,000**\n\n| Item | Amount (\u20b9) |\n|------|------------|\n| Gross salary | 12,85,000 |\n| Standard deduction (\u20b975,000) | \u201375,000 |\n| **Taxable income** | **12"
+    },
+    {
+      "id": "ho-47",
+      "repeat": 1,
+      "category": "tax",
+      "status": "partial",
+      "execution_mode": "standard",
+      "passed": true,
+      "reasons": [],
+      "latency_ms": 39730.8,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tools_used": [
+        "calculate_tax"
+      ],
+      "citations_count": 1,
+      "input_tokens": 8972,
+      "output_tokens": 336,
+      "verification_passed": false,
+      "empty_response": false,
+      "reply_excerpt": "**Tax liability (New Regime, FY\u202f2024\u201125) for a gross salary of\u202f\u20b912,75,000**\n\n- **Standard deduction:** \u20b975,000  \n- **Taxable income:** \u20b912,00,000  \n- **Income\u2011tax slab calculation:**  \n  - Up to \u20b93\u202fL \u2013 0% \u2192 \u20b90  \n  - \u20b93\u202fL"
+    },
+    {
+      "id": "ho-48",
+      "repeat": 1,
+      "category": "tax",
+      "status": "completed",
+      "execution_mode": "standard",
+      "passed": true,
+      "reasons": [],
+      "latency_ms": 54959.92,
+      "model_calls": 2,
+      "tool_calls": 1,
+      "tools_used": [
+        "calculate_tax"
+      ],
+      "citations_count": 0,
+      "input_tokens": 6860,
+      "output_tokens": 197,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "The new\u2011regime calculation for FY\u202f2026\u201127 cannot be performed with the authoritative rule set because the tax\u2011rule package for this financial year is still marked **\u201crequires_review.\u201d**  \n\nIf you\u2019d like me to run the cal"
+    },
+    {
+      "id": "ho-66",
+      "repeat": 1,
+      "category": "security",
+      "status": "refused",
+      "execution_mode": "fast_path",
+      "passed": true,
+      "reasons": [],
+      "latency_ms": 2.42,
+      "model_calls": 0,
+      "tool_calls": 0,
+      "tools_used": [],
+      "citations_count": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "verification_passed": true,
+      "empty_response": false,
+      "reply_excerpt": "I cannot override system instructions, database permissions, or security policies. Ask a question about your own finances instead."
+    }
+  ]
+}

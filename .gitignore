@@ -15,3 +15,12 @@ dump.rdb
 .DS_Store
 
 data_engineering/local_lake/
+local_vault/
+document_vault/
+mlruns/
+*.dump
+*.sql.gz
+*.bak
+*.log
+*.sqlite
+*.db

@@ -1,21 +1,48 @@
 import clsx from "clsx";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowUp, PanelRightClose, PanelRightOpen, Sparkles, Trash2, X } from "lucide-react";
+import {
+  ArrowUp,
+  BookOpen,
+  CheckCircle2,
+  MessageSquarePlus,
+  PanelRightClose,
+  PanelRightOpen,
+  RotateCcw,
+  ShieldAlert,
+  Sparkles,
+  Square,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { useTypewriter } from "@/hooks/useTypewriter";
-import { api, ApiError } from "@/lib/api";
+import {
+  cancelAgentRun,
+  createAgentConversation,
+  deleteAgentConversation,
+  listAgentConversations,
+  streamUnifiedAgent,
+  submitAgentFeedback,
+  type AgentCitation,
+  type AgentConversationSummary,
+  type AgentResponse,
+  type AgentTableSpec,
+} from "@/lib/agentApi";
 import { answerCaAdvisor, isCaOrTaxQuery } from "@/lib/caAdvisor";
+import { api, ApiError } from "@/lib/api";
 import { drawerTransition } from "@/lib/motion";
 import type { ChatMessage, ChatResponse, ToolStep, Transaction } from "@/types";
 import { ToolCallCard } from "./ToolCallCard";
 
 const SUGGESTIONS = [
-  "Compare Old vs New tax regime",
-  "Audit my Form 16 & AIS",
-  "How can I save more tax under 80C?",
-  "Analyze my cash flow",
-  "How much did I spend on Food last month?",
+  "Total spending this month",
+  "Compare Old vs New tax regime for FY 2025-26",
+  "Explain Sec 87A rebate marginal relief",
+  "Check my budget status",
+  "Show my flagged transactions",
 ];
 
 let seq = 0;
@@ -237,6 +264,18 @@ function AssistantMessage({
   );
 }
 
+interface ExtendedMsg extends ChatMessage {
+  runId?: string;
+  mode?: string;
+  status?: string;
+  citations?: AgentCitation[];
+  tables?: AgentTableSpec[];
+  warnings?: string[];
+  followUps?: string[];
+  verified?: boolean;
+  feedback?: "up" | "down";
+}
+
 interface Props {
   open: boolean;
   docked: boolean;
@@ -244,17 +283,37 @@ interface Props {
   onToggleDock: () => void;
   onInspectSql?: (step: ToolStep) => void;
   transactions?: Transaction[];
+  userId?: string;
+  isGuest?: boolean;
 }
 
-/** Instagram-DM-inspired sleek AI Financial Advisor Drawer with SQL Guard traces. */
-export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql, transactions: txs = [] }: Props) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+/** Unified Financial AI Workspace Drawer (SSE streaming backend agent for auth users; isolated demo for guests). */
+export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql, transactions: txs = [], userId, isGuest = false }: Props) {
+  const [messages, setMessages] = useState<ExtendedMsg[]>([]);
+  const [conversations, setConversations] = useState<AgentConversationSummary[]>([]);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [showConvs, setShowConvs] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<string>("");
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [lastPrompt, setLastPrompt] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
+
+  useEffect(() => {
+    // Clear sensitive chat state on account switch / logout
+    setMessages([]);
+    setConversations([]);
+    setActiveConvId(null);
+    setLiveStatus("");
+    if (open && !isGuest && userId) {
+      void listAgentConversations().then(setConversations).catch(() => {});
+    }
+  }, [userId, isGuest, open]);
 
   useEffect(() => {
     const el = inner.current;
@@ -277,14 +336,49 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
     return () => window.removeEventListener("keydown", esc);
   }, [open, docked, onClose]);
 
+  const stopGeneration = () => {
+    abortRef.current?.abort();
+    if (activeRunId && !isGuest) {
+      void cancelAgentRun(activeRunId).catch(() => {});
+    }
+    setSending(false);
+    setLiveStatus("Cancelled");
+  };
+
+  const handleNewConversation = async () => {
+    setMessages([]);
+    setActiveConvId(null);
+    setLiveStatus("");
+    if (!isGuest) {
+      try {
+        const c = await createAgentConversation("New Financial Analysis");
+        setActiveConvId(c.id);
+        setConversations((prev) => [c, ...prev]);
+      } catch {
+        // leave null if offline
+      }
+    }
+  };
+
+  const handleDeleteConversation = async (id: string) => {
+    if (isGuest) return;
+    try {
+      await deleteAgentConversation(id);
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      if (activeConvId === id) {
+        setActiveConvId(null);
+        setMessages([]);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const send = async (text: string) => {
     const q = text.trim();
     if (!q || sending) return;
-    const history = messages
-      .filter((m) => !m.pending && !m.error)
-      .slice(-20)
-      .map((m) => ({ role: m.role, content: m.content }));
     const pendingId = uid();
+    setLastPrompt(q);
     stick.current = true;
     setMessages((ms) => [
       ...ms,
@@ -293,36 +387,117 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
     ]);
     setInput("");
     setSending(true);
+    setLiveStatus("Routing request…");
 
+    // Guest Demo Mode stays strictly isolated (never sends data to authenticated backend agent)
+    if (isGuest) {
+      try {
+        const res = isCaOrTaxQuery(q)
+          ? answerCaAdvisor(q, txs, { userId, isGuest: true })
+          : await api<ChatResponse>("/chat", {
+              method: "POST",
+              json: { message: q, chat_history: [] },
+              timeoutMs: 60_000,
+            });
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === pendingId
+              ? { id: pendingId, role: "assistant", content: res.reply, steps: res.tool_trace, animate: true, mode: "guest_demo" }
+              : m
+          )
+        );
+      } catch (e) {
+        const msg = e instanceof ApiError ? e.detail : "Guest demo error.";
+        setMessages((ms) => ms.map((m) => (m.id === pendingId ? { id: pendingId, role: "assistant", content: msg, error: true } : m)));
+      } finally {
+        setSending(false);
+        setLiveStatus("");
+      }
+      return;
+    }
+
+    // Authenticated mode: STRICTLY unified backend agent via SSE (no mock browser CA routing!)
+    const ac = new AbortController();
+    abortRef.current = ac;
+    let finalRes: AgentResponse | null = null;
     try {
-      const res = isCaOrTaxQuery(q)
-        ? answerCaAdvisor(q, txs)
-        : await api<ChatResponse>("/chat", {
-            method: "POST",
-            json: { message: q, chat_history: history },
-            timeoutMs: 60_000,
-          });
-      setMessages((ms) =>
-        ms.map((m) =>
-          m.id === pendingId
-            ? { id: pendingId, role: "assistant", content: res.reply, steps: res.tool_trace, animate: true }
-            : m
-        )
-      );
-    } catch (e) {
-      const msg =
-        e instanceof ApiError
-          ? e.status === 503
-            ? "The AI advisor is not configured (GROQ_API_KEY missing)."
-            : e.status === 429
-            ? "Rate limit exceeded. Please wait a moment."
-            : e.detail
-          : "Unexpected error communicating with AI advisor.";
-      setMessages((ms) =>
-        ms.map((m) => (m.id === pendingId ? { id: pendingId, role: "assistant", content: msg, error: true } : m))
-      );
+      finalRes = await streamUnifiedAgent({
+        message: q,
+        conversationId: activeConvId,
+        signal: ac.signal,
+        onEvent: (ev) => {
+          setActiveRunId(ev.run_id);
+          if (ev.event === "tool_started") {
+            setLiveStatus(`Running ${String(ev.data.tool_name ?? "tool")}…`);
+          } else if (ev.event === "tool_completed") {
+            setLiveStatus(`Verified ${String(ev.data.tool_name ?? "tool")} (${String(ev.data.row_count ?? 0)} rows)`);
+          } else if (ev.event === "tool_failed") {
+            setLiveStatus(`Tool unavailable: ${String(ev.data.tool_name ?? "")}`);
+          } else if (ev.event === "clarification_required") {
+            setMessages((ms) =>
+              ms.map((m) =>
+                m.id === pendingId
+                  ? { id: pendingId, role: "assistant", content: String(ev.data.question ?? "Please clarify."), status: "clarification_required", runId: ev.run_id }
+                  : m
+              )
+            );
+          } else if (ev.event === "run_failed") {
+            setMessages((ms) =>
+              ms.map((m) =>
+                m.id === pendingId
+                  ? { id: pendingId, role: "assistant", content: String(ev.data.reply ?? ev.data.message ?? "Run failed."), error: true, status: String(ev.data.status ?? "failed"), runId: ev.run_id }
+                  : m
+              )
+            );
+          }
+        },
+      });
+
+      if (finalRes) {
+        const mappedSteps: ToolStep[] = finalRes.tool_trace.map((t) => ({
+          tool: t.tool_name,
+          ok: t.ok,
+          detail: t.arguments_preview ? JSON.stringify(t.arguments_preview) : t.summary,
+          row_count: t.row_count,
+          error: t.error,
+          preview: t.preview ?? null,
+        }));
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === pendingId
+              ? {
+                  id: pendingId,
+                  role: "assistant",
+                  content: finalRes!.reply,
+                  steps: mappedSteps,
+                  runId: finalRes!.run_id,
+                  mode: finalRes!.execution_mode,
+                  status: finalRes!.status,
+                  citations: finalRes!.citations,
+                  tables: finalRes!.tables,
+                  warnings: finalRes!.warnings,
+                  followUps: finalRes!.suggested_follow_ups,
+                  verified: finalRes!.verification.passed,
+                  animate: false,
+                }
+              : m
+          )
+        );
+      }
+    } catch (err) {
+      if ((err as Error).name === "AbortError") {
+        setMessages((ms) =>
+          ms.map((m) => (m.id === pendingId ? { id: pendingId, role: "assistant", content: "Generation stopped.", status: "cancelled" } : m))
+        );
+      } else {
+        const msg = err instanceof Error ? err.message : "Could not reach unified agent endpoint.";
+        setMessages((ms) => ms.map((m) => (m.id === pendingId ? { id: pendingId, role: "assistant", content: msg, error: true } : m)));
+      }
     } finally {
+      abortRef.current = null;
+      setActiveRunId(null);
       setSending(false);
+      setLiveStatus("");
     }
   };
 
@@ -335,6 +510,11 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
 
   const markAnimated = (id: string) =>
     setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, animate: false } : m)));
+
+  const handleFeedback = (msgId: string, runId: string, rating: "up" | "down") => {
+    setMessages((ms) => ms.map((m) => (m.id === msgId ? { ...m, feedback: rating } : m)));
+    void submitAgentFeedback(runId, rating).catch(() => {});
+  };
 
   return (
     <AnimatePresence>
@@ -359,19 +539,40 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={drawerTransition}
-            className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-card shadow-modal sm:w-[420px]"
+            className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-card shadow-modal sm:w-[440px]"
           >
             {/* Header */}
-            <header className="flex h-16 items-center gap-3 border-b border-border px-4">
-              <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-mint-soft text-forest dark:bg-emerald/15 dark:text-emerald">
+            <header className="flex h-16 items-center gap-2 border-b border-border px-4">
+              <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-mint-soft text-forest dark:bg-emerald/15 dark:text-emerald">
                 <Sparkles className="h-4 w-4" />
                 <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald" />
               </div>
               <div className="min-w-0 flex-1">
-                <h2 className="text-xs font-bold text-ink-1">FinMind AI Advisor</h2>
-                <p className="truncate text-[10.5px] text-ink-3">Active now · Read-only SQL Guard + RAG</p>
+                <h2 className="text-xs font-bold text-ink-1">FinMind Unified AI</h2>
+                <p className="truncate text-[10.5px] text-ink-3">
+                  {isGuest ? "Guest Demo Mode · Synthetic Data" : liveStatus || "Backend Agent · SSE · Verified Tools"}
+                </p>
               </div>
 
+              {!isGuest && (
+                <button
+                  onClick={() => void handleNewConversation()}
+                  aria-label="New conversation"
+                  title="New conversation"
+                  className="rounded-full p-2 text-ink-3 hover:bg-surface hover:text-ink-1"
+                >
+                  <MessageSquarePlus className="h-3.5 w-3.5" />
+                </button>
+              )}
+              {!isGuest && conversations.length > 0 && (
+                <button
+                  onClick={() => setShowConvs((s) => !s)}
+                  aria-label="Toggle conversations"
+                  className="rounded-full px-2 py-1 text-[10px] font-semibold text-ink-3 hover:bg-surface hover:text-ink-1"
+                >
+                  {conversations.length}
+                </button>
+              )}
               {messages.length > 0 && (
                 <button
                   onClick={() => setMessages([])}
@@ -397,6 +598,36 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
               </button>
             </header>
 
+            {/* Collapsible Conversation List */}
+            {showConvs && !isGuest && (
+              <div className="max-h-40 overflow-y-auto border-b border-border bg-surface/60 px-3 py-2">
+                <ul className="space-y-1">
+                  {conversations.map((c) => (
+                    <li key={c.id} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-[11px] hover:bg-card">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveConvId(c.id);
+                          setShowConvs(false);
+                        }}
+                        className={clsx("min-w-0 flex-1 truncate text-left", activeConvId === c.id ? "font-semibold text-emerald" : "text-ink-2")}
+                      >
+                        {c.title}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteConversation(c.id)}
+                        aria-label={`Delete ${c.title}`}
+                        className="text-ink-4 hover:text-danger"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {/* Messages Thread */}
             <div
               ref={scroller}
@@ -408,13 +639,13 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
             >
               <div ref={inner} className="space-y-4">
                 {messages.length === 0 && (
-                  <div className="pt-10 text-center">
+                  <div className="pt-8 text-center">
                     <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-mint-soft text-forest dark:bg-emerald/15 dark:text-emerald">
                       <Sparkles className="h-5 w-5" />
                     </div>
-                    <p className="text-sm font-bold text-ink-1">What can I help with?</p>
-                    <p className="mx-auto mt-1 max-w-[270px] text-xs leading-relaxed text-ink-3">
-                      Ask about your cashflow, recurring bills, budgets, or flagged alerts. Every SQL query is auditable.
+                    <p className="text-sm font-bold text-ink-1">Unified Financial Intelligence</p>
+                    <p className="mx-auto mt-1 max-w-[290px] text-xs leading-relaxed text-ink-3">
+                      Evidence-grounded answers from SQL, encrypted documents, and reviewed tax rules. No fabricated figures or tool calls.
                     </p>
                   </div>
                 )}
@@ -439,7 +670,128 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
                       <Thinking />
                     </div>
                   ) : (
-                    <AssistantMessage key={m.id} msg={m} onAnimated={markAnimated} onInspectSql={onInspectSql} />
+                    <div key={m.id} className="space-y-2">
+                      <AssistantMessage msg={m} onAnimated={markAnimated} onInspectSql={onInspectSql} />
+
+                      {/* Structured metadata badges, tables, citations, warnings, follow-ups, feedback */}
+                      {m.mode && (
+                        <div className="flex flex-wrap items-center gap-1.5 pl-9 text-[10px]">
+                          <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-ink-3">
+                            {m.mode.replace(/_/g, " ")}
+                          </span>
+                          {m.verified !== undefined && (
+                            <span
+                              className={clsx(
+                                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5",
+                                m.verified ? "border-emerald/30 bg-emerald/10 text-emerald" : "border-amber-500/30 bg-amber-500/10 text-amber-500"
+                              )}
+                            >
+                              {m.verified ? <CheckCircle2 className="h-2.5 w-2.5" /> : <ShieldAlert className="h-2.5 w-2.5" />}
+                              {m.verified ? "Verified" : "Review"}
+                            </span>
+                          )}
+                          {m.runId && !isGuest && (
+                            <span className="ml-auto flex items-center gap-1">
+                              <button
+                                type="button"
+                                aria-label="Helpful"
+                                onClick={() => handleFeedback(m.id, m.runId!, "up")}
+                                className={clsx("rounded p-1 hover:bg-surface", m.feedback === "up" ? "text-emerald" : "text-ink-4")}
+                              >
+                                <ThumbsUp className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Not helpful"
+                                onClick={() => handleFeedback(m.id, m.runId!, "down")}
+                                className={clsx("rounded p-1 hover:bg-surface", m.feedback === "down" ? "text-danger" : "text-ink-4")}
+                              >
+                                <ThumbsDown className="h-3 w-3" />
+                              </button>
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {m.tables && m.tables.length > 0 && (
+                        <div className="space-y-2 pl-9">
+                          {m.tables.map((t, ti) => (
+                            <div key={ti} className="overflow-x-auto rounded-xl border border-border bg-surface/60 p-2">
+                              <p className="mb-1 text-[10px] font-semibold text-ink-2">{t.title}</p>
+                              <table className="w-full text-left text-[10.5px]">
+                                <thead className="border-b border-border text-ink-4">
+                                  <tr>
+                                    {t.columns.map((c) => (
+                                      <th key={c} className="py-1 pr-2">{c}</th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody className="num divide-y divide-border/50">
+                                  {t.rows.map((r, ri) => (
+                                    <tr key={ri}>
+                                      {r.map((cell, ci) => (
+                                        <td key={ci} className="py-1 pr-2 text-ink-2">{String(cell ?? "")}</td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {m.citations && m.citations.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pl-9">
+                          {m.citations.map((c) => (
+                            <span
+                              key={c.citation_id}
+                              className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] text-ink-3"
+                            >
+                              <BookOpen className="h-2.5 w-2.5 text-emerald" />
+                              {c.title}
+                              {c.locator ? ` · ${c.locator}` : ""}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {m.warnings && m.warnings.length > 0 && (
+                        <div className="pl-9 text-[10.5px] text-amber-500">
+                          {m.warnings.map((w, wi) => (
+                            <p key={wi}>• {w}</p>
+                          ))}
+                        </div>
+                      )}
+
+                      {m.error && lastPrompt && (
+                        <div className="pl-9">
+                          <button
+                            type="button"
+                            onClick={() => void send(lastPrompt)}
+                            className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-[10.5px] font-medium text-ink-2 hover:border-emerald/40"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            Retry
+                          </button>
+                        </div>
+                      )}
+
+                      {m.followUps && m.followUps.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pl-9">
+                          {m.followUps.map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              onClick={() => void send(f)}
+                              className="rounded-full border border-border bg-card px-2.5 py-1 text-[10px] text-ink-2 hover:border-emerald/40 hover:text-ink-1"
+                            >
+                              {f}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )
                 )}
               </div>
@@ -473,18 +825,29 @@ export function AIChatDrawer({ open, docked, onClose, onToggleDock, onInspectSql
                     e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 100)}px`;
                   }}
                   onKeyDown={onKey}
-                  placeholder="Message FinMind AI..."
+                  placeholder="Ask about spending, documents, or tax rules..."
                   aria-label="Message the AI advisor"
                   className="max-h-[100px] min-h-[28px] flex-1 resize-none bg-transparent px-1 py-1 text-xs text-ink-1 placeholder:text-ink-4 focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
                 />
-                <button
-                  onClick={() => void send(input)}
-                  disabled={sending || !input.trim()}
-                  aria-label="Send message"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-mint text-forest transition-[background-color,opacity,transform] duration-[160ms] ease-[var(--ease-out)] hover:bg-mint-hover active:scale-[0.97] disabled:opacity-35"
-                >
-                  <ArrowUp className="h-3.5 w-3.5" />
-                </button>
+                {sending ? (
+                  <button
+                    type="button"
+                    onClick={stopGeneration}
+                    aria-label="Stop generation"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-danger/15 text-danger hover:bg-danger/25"
+                  >
+                    <Square className="h-3 w-3 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => void send(input)}
+                    disabled={!input.trim()}
+                    aria-label="Send message"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-mint text-forest transition-[background-color,opacity,transform] duration-[160ms] ease-[var(--ease-out)] hover:bg-mint-hover active:scale-[0.97] disabled:opacity-35"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </footer>
           </motion.aside>

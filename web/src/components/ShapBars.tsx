@@ -19,11 +19,22 @@ export function ShapBars({ factors, compact = false }: { factors: readonly SHAPV
           const up = f.contribution > 0;
           const pct = (Math.abs(f.contribution) / max) * 100;
           return (
-            <li key={f.feature} className={clsx("grid items-center gap-x-3", compact ? "grid-cols-[1fr]" : "grid-cols-[minmax(0,12rem)_1fr_3.5rem]")}>
-              <span className="truncate text-[13px] text-ink-2" title={f.label}>
-                {f.label}
-                {!f.feature.startsWith("cat_") && <span className="num ml-1.5 text-ink-4">{Number.isInteger(f.value) ? f.value : f.value.toFixed(2)}</span>}
-              </span>
+            <li key={f.feature} className="space-y-1.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="min-w-0 text-[12.5px] leading-snug text-ink-2">
+                  {f.label}
+                  {!f.feature.startsWith("cat_") && (
+                    <span className="num ml-1.5 text-[11px] text-ink-4">
+                      ({Number.isInteger(f.value) ? f.value : f.value.toFixed(2)})
+                    </span>
+                  )}
+                </span>
+                {!compact && (
+                  <span className={clsx("num shrink-0 text-right text-xs font-semibold", up ? "text-danger" : "text-gain")}>
+                    {f.contribution > 0 ? "+" : ""}{f.contribution.toFixed(2)}
+                  </span>
+                )}
+              </div>
               <div className="relative h-2" aria-hidden>
                 <div className="absolute inset-0 rounded-full bg-surface" />
                 <div className="absolute inset-y-0 left-1/2 w-px bg-border-strong" />
@@ -35,9 +46,6 @@ export function ShapBars({ factors, compact = false }: { factors: readonly SHAPV
                   transition={{ ...spring, delay: 0.06 + i * 0.05 }}
                 />
               </div>
-              <span className={clsx("num text-right text-xs font-semibold", up ? "text-danger" : "text-gain", compact && "hidden")}>
-                {f.contribution > 0 ? "+" : ""}{f.contribution.toFixed(2)}
-              </span>
             </li>
           );
         })}

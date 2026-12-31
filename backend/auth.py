@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import cache
 
+from urllib.parse import urlparse
+
 import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, Request, Response, status
@@ -35,7 +37,8 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.database import RefreshToken, User
+from backend.audit import record_audit
+from backend.database import RefreshToken, User, get_session
 from backend.settings import get_settings
 
 REFRESH_COOKIE = "refresh_token"
@@ -90,16 +93,17 @@ class CurrentUser:
     id: uuid.UUID
     jti: str
     expires_at: datetime
+    role: str = "user"
 
 
-def create_access_token(user_id: uuid.UUID) -> tuple[str, int]:
+def create_access_token(user_id: uuid.UUID, *, role: str = "user") -> tuple[str, int]:
     """Returns (jwt, expires_in_seconds)."""
     s = get_settings()
     now = datetime.now(timezone.utc)
     ttl = timedelta(minutes=s.access_token_minutes)
     payload = {
         "sub": str(user_id), "jti": uuid.uuid4().hex, "typ": "access",
-        "iat": now, "exp": now + ttl,
+        "role": role, "iat": now, "exp": now + ttl,
     }
     return jwt.encode(payload, s.secret_key, algorithm=s.jwt_algorithm), int(ttl.total_seconds())
 
@@ -113,9 +117,12 @@ def decode_access_token(token: str, *, verify_exp: bool = True) -> CurrentUser:
         )
         if p.get("typ") != "access":
             raise jwt.InvalidTokenError("wrong token type")
+        raw_role = p.get("role", "user")
+        role = raw_role if raw_role in ("user", "admin") else "user"
         return CurrentUser(
             id=uuid.UUID(p["sub"]), jti=p["jti"],
             expires_at=datetime.fromtimestamp(p["exp"], tz=timezone.utc),
+            role=role,
         )
     except (jwt.PyJWTError, ValueError, KeyError):
         raise credentials_error() from None
@@ -135,6 +142,66 @@ async def get_current_user(token: str = Depends(_oauth2), redis: Redis = Depends
     if revoked:
         raise credentials_error("Token has been revoked")
     return user
+
+
+async def require_admin(
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> CurrentUser:
+    """Authoritative admin check against Postgres so role revocations take effect immediately."""
+    row = (
+        await session.execute(select(User.role, User.is_active).where(User.id == user.id))
+    ).one_or_none()
+    if row is None or not row.is_active:
+        raise credentials_error("Account inactive or not found")
+    if row.role != "admin":
+        await record_audit(
+            session,
+            action="authz.admin_denied",
+            resource_type="endpoint",
+            resource_id=request.url.path,
+            outcome="denied",
+            actor_user_id=user.id,
+        )
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Administrator privileges required")
+    return CurrentUser(id=user.id, jti=user.jti, expires_at=user.expires_at, role="admin")
+
+
+def _origin_matches_allowed(origin: str, request: Request) -> bool:
+    s = get_settings()
+    clean = origin.strip().rstrip("/")
+    if clean in s.cors_origin_list:
+        return True
+    parsed_origin = urlparse(clean)
+    req_host = request.headers.get("host", "").split(":")[0].lower()
+    origin_host = (parsed_origin.hostname or "").lower()
+    if origin_host and req_host and origin_host == req_host:
+        return True
+    return False
+
+
+def verify_csrf_origin(request: Request) -> None:
+    """CSRF defense for cookie-authenticated endpoints (/auth/refresh, /auth/logout)."""
+    s = get_settings()
+    if not s.csrf_enforce_cookie_origin:
+        return
+    fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+    if fetch_site == "cross-site":
+        origin = request.headers.get("origin") or ""
+        if not origin or not _origin_matches_allowed(origin, request):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Cross-site cookie request blocked")
+    origin = request.headers.get("origin")
+    if origin:
+        if origin.lower() == "null" or not _origin_matches_allowed(origin, request):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Origin not allowed")
+        return
+    referer = request.headers.get("referer")
+    if referer:
+        p = urlparse(referer)
+        ref_origin = f"{p.scheme}://{p.netloc}" if p.scheme and p.netloc else ""
+        if not ref_origin or not _origin_matches_allowed(ref_origin, request):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Referer not allowed")
 
 
 async def revoke_access_token(redis: Redis, user: CurrentUser) -> None:

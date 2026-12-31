@@ -1,0 +1,69 @@
+{
+  "environment": {
+    "python": "3.13.2",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cpu_count": 12,
+    "disk_free_gb": 40.54,
+    "pandas": "2.3.3",
+    "numpy": "2.4.6",
+    "sqlite3": "3.45.3",
+    "duckdb_installed": false
+  },
+  "note": "10M-row benchmark intentionally NOT run/extrapolated in local sandbox. Pandas/SQLite results are honest single-node local measurements; PySpark 100,500-row Medallion baseline remains documented from Phase 0 (128.45s local mode).",
+  "benchmarks": [
+    {
+      "rows_input": 100000,
+      "rows_accepted": 99000,
+      "rows_duplicate": 500,
+      "rows_quarantined": 500,
+      "generate_seconds": 1.289,
+      "pandas_transform_seconds": 0.166,
+      "pandas_rows_per_sec": 603969.4,
+      "sqlite_load_seconds": 6.208,
+      "sqlite_fact_rows": 99000,
+      "reconciliation": {
+        "batch_id": "bench_100000",
+        "source_rows": 100000,
+        "accepted_rows": 99000,
+        "duplicate_rows": 500,
+        "quarantined_rows": 500,
+        "filtered_rows": 0,
+        "row_accounting_balanced": true,
+        "source_accepted_paise": 9075811877,
+        "warehouse_loaded_paise": 9075811877,
+        "paise_difference": 0,
+        "financial_reconciled": true,
+        "quality_rate_pct": 99.5,
+        "denominator_note": "quality_rate_pct = accepted_rows / (source_rows - duplicate_rows - filtered_rows) * 100; invalid rows are NOT hidden from denominator.",
+        "passed": true
+      }
+    },
+    {
+      "rows_input": 1000000,
+      "rows_accepted": 990000,
+      "rows_duplicate": 5000,
+      "rows_quarantined": 5000,
+      "generate_seconds": 14.979,
+      "pandas_transform_seconds": 1.797,
+      "pandas_rows_per_sec": 556332.3,
+      "sqlite_load_seconds": null,
+      "sqlite_fact_rows": null,
+      "reconciliation": {
+        "batch_id": "bench_1000000",
+        "source_rows": 1000000,
+        "accepted_rows": 990000,
+        "duplicate_rows": 5000,
+        "quarantined_rows": 5000,
+        "filtered_rows": 0,
+        "row_accounting_balanced": true,
+        "source_accepted_paise": 90726255516,
+        "warehouse_loaded_paise": 90726255516,
+        "paise_difference": 0,
+        "financial_reconciled": true,
+        "quality_rate_pct": 99.5,
+        "denominator_note": "quality_rate_pct = accepted_rows / (source_rows - duplicate_rows - filtered_rows) * 100; invalid rows are NOT hidden from denominator.",
+        "passed": true
+      }
+    }
+  ]
+}

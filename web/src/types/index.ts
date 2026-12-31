@@ -21,6 +21,7 @@ export interface User {
   id: string;
   username: string;
   email: string;
+  role?: "user" | "admin";
 }
 
 /**
@@ -49,6 +50,7 @@ export interface Transaction {
   fraud_factors: SHAPValue[] | null;
   is_anomaly: boolean;
   source: TransactionSource;
+  model_version?: string | null;
 }
 
 export interface NewTransaction {

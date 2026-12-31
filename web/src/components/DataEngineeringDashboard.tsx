@@ -111,7 +111,8 @@ export function DataEngineeringDashboard() {
   }, [fraudTrends.data]);
 
   const primaryError = overview.error ?? runs.error ?? warehouse.error;
-  const isUnauthorized = primaryError instanceof ApiError && (primaryError.status === 401 || primaryError.status === 403);
+  const isUnauthenticated = primaryError instanceof ApiError && primaryError.status === 401;
+  const isForbidden = primaryError instanceof ApiError && primaryError.status === 403;
 
   const handleRefreshAll = () => {
     void overview.refetch();
@@ -181,7 +182,19 @@ export function DataEngineeringDashboard() {
     }
   };
 
-  if (isUnauthorized) {
+  if (isForbidden) {
+    return (
+      <GlassCard className="mx-auto max-w-xl p-6 text-center">
+        <ShieldAlert className="mx-auto mb-3 h-7 w-7 text-amber-500" />
+        <h2 className="text-base font-semibold text-ink-1">Administrator Privileges Required</h2>
+        <p className="mt-1 text-xs text-ink-3">
+          Data Engineering warehouse analytics and pipeline triggers are restricted to administrators (HTTP 403).
+        </p>
+      </GlassCard>
+    );
+  }
+
+  if (isUnauthenticated) {
     return (
       <GlassCard className="mx-auto max-w-xl p-6 text-center">
         <ShieldAlert className="mx-auto mb-3 h-7 w-7 text-danger" />
@@ -216,6 +229,20 @@ export function DataEngineeringDashboard() {
 
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-5">
+      {/* Temporary Phase 1 / 1.1 Execution Boundary Notice */}
+      <motion.div
+        variants={item}
+        role="note"
+        className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-ink-2"
+      >
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+        <span>
+          <strong className="text-ink-1">Execution boundary:</strong> Lean API/worker deployments set{" "}
+          <code className="num text-[11px]">DE_EXECUTION_ENABLED=false</code> (pipeline triggers return HTTP 503). Run ETL
+          jobs through the isolated <code className="text-[11px]">data-engineering</code> profile until the Phase 7
+          boundary redesign.
+        </span>
+      </motion.div>
       {/* Header & Controls */}
       <motion.div variants={item} className="flex flex-wrap items-center justify-between gap-3">
         <div>

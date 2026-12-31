@@ -45,7 +45,10 @@ async def test_login_by_email_and_generic_failure(client, alice):
     assert (await client.post("/auth/login", data={"username": f"{alice.username}@example.com".upper(), "password": alice.password})).status_code == 200
     wrong = await client.post("/auth/login", data={"username": alice.username, "password": "nope-nope-nope"})
     ghost = await client.post("/auth/login", data={"username": "nobody-here", "password": "nope-nope-nope"})
-    assert wrong.status_code == ghost.status_code == 401 and wrong.json() == ghost.json()  # no user enumeration
+    wj, gj = wrong.json(), ghost.json()
+    assert wrong.status_code == ghost.status_code == 401
+    assert wj.get("request_id") and gj.get("request_id")
+    assert {k: v for k, v in wj.items() if k != "request_id"} == {k: v for k, v in gj.items() if k != "request_id"}  # no user enumeration
 
 
 async def test_protected_routes_need_a_valid_token(client):

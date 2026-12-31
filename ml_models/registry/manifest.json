@@ -1,0 +1,38 @@
+{
+  "schema": "finmind-ml-registry-v1",
+  "entries": [
+    {
+      "model_id": "finmind-fraud-lgbm-v1",
+      "model_version": "a5c138cbc1af",
+      "feature_schema_version": "v1.0",
+      "policy_version": "risk-policy-v2.0",
+      "dataset_reference": "synthetic-behavioural-sim-seed42-n362235",
+      "training_code_revision": "ml_models/train_fraud_model.py@v4",
+      "artifact_dir": ".",
+      "artifact_checksums": {
+        "fraud_model.onnx": "a5c138cbc1aff46e6f7c1aac9fcf4d09aca78b30251ed9784ce6977366ccc01f",
+        "lgbm_booster.txt": "e6fc9d6514deeabf9c6f9cfe522e7799ffe546bfed45fa40ea3ed5d57bcf236b",
+        "calibrator.json": "79df42d66b8b9e5f2e2c639f5d9986e93871910dc0342a19593736c2c8d880d3",
+        "feature_names.json": "bca95ff579cabc4abe5217d6117ad2e1c11bd2a54762f088e6fd13f16dece5e8",
+        "model_metrics.json": "6ac9d1275ee5f0ed3e9fb651484f7d58104deee10f55b5f335d7dde2b9adee21"
+      },
+      "status": "active",
+      "metrics_summary": {
+        "roc_auc": 0.8786,
+        "pr_auc": 0.377,
+        "brier_calibrated": 0.003031,
+        "ece_calibrated": 0.00064
+      },
+      "dependency_versions": {
+        "python": "3.13.2",
+        "lightgbm": "4.6.0",
+        "onnxruntime": "1.28.0",
+        "sklearn": "1.9.0",
+        "numpy": "2.4.6"
+      },
+      "notes": "Baseline deployed synthetic fraud model; verified SHA-256 checksums on registration.",
+      "created_at": "2026-12-30T22:03:17.854759+00:00",
+      "promoted_at": "2026-12-30T22:03:17.893561+00:00"
+    }
+  ]
+}

@@ -9,16 +9,19 @@ Does NOT touch the production model files.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import platform
 import time
 from pathlib import Path
 
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+import sklearn
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score, brier_score_loss, precision_recall_fscore_support, roc_auc_score
+from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, precision_recall_fscore_support, roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
 HERE = Path(__file__).resolve().parent
@@ -114,18 +117,43 @@ def best_f1_threshold(y: np.ndarray, p: np.ndarray) -> float:
     return best
 
 
+def _sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(chunk_size):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _recall_at_fpr(y_true: np.ndarray, scores: np.ndarray, fpr: float) -> float:
+    neg = scores[y_true == 0]
+    pos = scores[y_true == 1]
+    if len(neg) == 0 or len(pos) == 0:
+        return 0.0
+    thr = float(np.quantile(neg, 1.0 - fpr))
+    return float((pos >= thr).mean())
+
+
 def evaluate(name: str, y_cal, p_cal_raw, y_te, p_te_raw) -> dict:
     iso = IsotonicRegression(out_of_bounds="clip").fit(p_cal_raw, y_cal)
     p_cal, p_te = iso.predict(p_cal_raw), iso.predict(p_te_raw)
     th = best_f1_threshold(y_cal, p_cal)
-    pr, rc, f1, _ = precision_recall_fscore_support(y_te, p_te >= th, average="binary", zero_division=0)
+    pred = p_te >= th
+    pr, rc, f1, _ = precision_recall_fscore_support(y_te, pred, average="binary", zero_division=0)
     prev = float(np.mean(y_te))
     pr_auc = float(average_precision_score(y_te, p_te_raw))
+    raw_clipped = np.clip(p_te_raw, 1e-6, 1.0 - 1e-6)
+    cal_clipped = np.clip(p_te, 1e-6, 1.0 - 1e-6)
     return {
         "model": name,
         "roc_auc": round(float(roc_auc_score(y_te, p_te_raw)), 4),
         "pr_auc": round(pr_auc, 4),
         "pr_auc_vs_prevalence": round(pr_auc / prev, 1),
+        "recall_at_1pct_fpr": round(_recall_at_fpr(y_te, p_te_raw, 0.01), 4),
+        "recall_at_5pct_fpr": round(_recall_at_fpr(y_te, p_te_raw, 0.05), 4),
+        "alerts_per_1k": round(float(pred.mean() * 1000.0), 2),
+        "log_loss_raw": round(float(log_loss(y_te, raw_clipped)), 5),
+        "log_loss_calibrated": round(float(log_loss(y_te, cal_clipped)), 5),
         "brier_raw": round(float(brier_score_loss(y_te, np.clip(p_te_raw, 0, 1))), 5),
         "brier_calibrated": round(float(brier_score_loss(y_te, p_te)), 5),
         "ece_raw": round(ece(y_te, np.clip(p_te_raw, 0, 1)), 4),
@@ -134,14 +162,17 @@ def evaluate(name: str, y_cal, p_cal_raw, y_te, p_te_raw) -> dict:
     }
 
 
-def fit_lgbm(xtr, ytr, xes, yes) -> lgb.LGBMClassifier:
-    spw = float((ytr == 0).sum() / max((ytr == 1).sum(), 1))
+def fit_lgbm(xtr, ytr, xes, yes, *, eval_metric: str = "average_precision", use_spw: bool = True) -> lgb.LGBMClassifier:
+    """Fixed Phase 6A: always pass `first_metric_only=True` so LightGBM doesn't halt at
+    iteration 1 when `scale_pos_weight` causes unweighted `binary_logloss` to rise while AP climbs.
+    """
+    spw = float((ytr == 0).sum() / max((ytr == 1).sum(), 1)) if use_spw else 1.0
     m = lgb.LGBMClassifier(
         n_estimators=1500, learning_rate=0.05, num_leaves=63, min_child_samples=50, subsample=0.8, subsample_freq=1,
         colsample_bytree=0.8, reg_lambda=1.0, scale_pos_weight=spw, random_state=SEED, n_jobs=-1, verbose=-1,
     )
-    m.fit(xtr, ytr, eval_set=[(xes, yes)], eval_metric="average_precision",
-          callbacks=[lgb.early_stopping(100, verbose=False)])
+    m.fit(xtr, ytr, eval_set=[(xes, yes)], eval_metric=eval_metric,
+          callbacks=[lgb.early_stopping(100, first_metric_only=True, verbose=False)])
     return m
 
 
@@ -164,16 +195,19 @@ def run(df: pd.DataFrame, rich: bool) -> dict:
     results.append(evaluate("Logistic regression (static)", y(cal), lr.predict_proba(sc.transform(xs["cal"]))[:, 1],
                             y(te), lr.predict_proba(sc.transform(xs["te"]))[:, 1]))
 
-    def lgbm_row(name: str, cols: list[str]) -> None:
+    def lgbm_row(name: str, cols: list[str], *, eval_metric: str = "average_precision", use_spw: bool = True) -> None:
         x = {k: design(d, cols) for k, d in (("core", core), ("es", es), ("cal", cal), ("te", te))}
-        m = fit_lgbm(x["core"], y(core), x["es"], y(es))
+        m = fit_lgbm(x["core"], y(core), x["es"], y(es), eval_metric=eval_metric, use_spw=use_spw)
         results.append({**evaluate(name, y(cal), m.predict_proba(x["cal"])[:, 1], y(te), m.predict_proba(x["te"])[:, 1]),
-                        "best_iteration": int(m.best_iteration_ or 0)})
+                        "best_iteration": int(m.best_iteration_ or 0),
+                        "eval_metric": eval_metric,
+                        "scale_pos_weight_used": use_spw})
 
-    lgbm_row("LightGBM (static)", static)
-    lgbm_row("LightGBM + velocity features", with_vel)
+    lgbm_row("LightGBM (static, fmo=True, spw)", static)
+    lgbm_row("LightGBM + velocity (fmo=True, spw)", with_vel)
     if rich and vesta:
-        lgbm_row("LightGBM + velocity + Vesta C*/D* features", with_vel + vesta)
+        lgbm_row("LightGBM + velocity + Vesta C*/D* (fmo=True, ap, spw)", with_vel + vesta, eval_metric="average_precision", use_spw=True)
+        lgbm_row("LightGBM + velocity + Vesta C*/D* (fmo=True, logloss, unweighted)", with_vel + vesta, eval_metric="binary_logloss", use_spw=False)
 
     return {
         "dataset": "IEEE-CIS Fraud Detection (train_transaction.csv)",
@@ -181,15 +215,21 @@ def run(df: pd.DataFrame, rich: bool) -> dict:
         "fraud_rate_test": round(float(te["isFraud"].mean()), 5),
         "split": "chronological 70/15/15 (train+early-stop / calibration / test)",
         "threshold_rule": "maximise F1 on the calibration split, applied unseen to test",
+        "phase6_fix": "Added first_metric_only=True to LightGBM early_stopping; previously binary_logloss degraded under scale_pos_weight causing best_iteration=1.",
+        "seed": SEED,
+        "versions": {"python": platform.python_version(), "lightgbm": lgb.__version__, "sklearn": sklearn.__version__, "numpy": np.__version__, "pandas": pd.__version__},
         "results": results,
     }
 
 
 def to_markdown(r: dict) -> str:
-    head = "| Model | ROC-AUC | PR-AUC (x prevalence) | Precision | Recall | ECE raw → calibrated |\n|---|---|---|---|---|---|\n"
+    head = "| Model | best_iter | ROC-AUC | PR-AUC (x prev) | R@1%FPR | R@5%FPR | P / R / F1 | Alerts/1k | Brier raw→cal | ECE raw→cal |\n|---|---|---|---|---|---|---|---|---|---|\n"
     rows = "".join(
-        f"| {m['model']} | {m['roc_auc']:.3f} | {m['pr_auc']:.3f} ({m['pr_auc_vs_prevalence']}x) | {m['precision']:.2f} | "
-        f"{m['recall']:.2f} | {m['ece_raw']:.3f} → {m['ece_calibrated']:.4f} |\n" for m in r["results"])
+        f"| {m['model']} | {m.get('best_iteration', 'N/A')} | {m['roc_auc']:.4f} | {m['pr_auc']:.4f} ({m['pr_auc_vs_prevalence']}x) | "
+        f"{m['recall_at_1pct_fpr']:.3f} | {m['recall_at_5pct_fpr']:.3f} | {m['precision']:.2f} / {m['recall']:.2f} / {m['f1']:.2f} | "
+        f"{m['alerts_per_1k']:.1f} | {m['brier_raw']:.4f}→{m['brier_calibrated']:.4f} | {m['ece_raw']:.3f}→{m['ece_calibrated']:.4f} |\n"
+        for m in r["results"]
+    )
     return (f"**{r['dataset']}**, {r['rows']:,} rows, test fraud rate {r['fraud_rate_test']*100:.2f}%, "
             f"{r['split']}.\n\n{head}{rows}")
 
@@ -204,12 +244,15 @@ def main() -> None:
         raise SystemExit(f"Dataset not found: {a.csv}")
 
     t0 = time.time()
+    print("hashing dataset…")
+    ds_sha = _sha256_file(a.csv)
     print("loading…")
     df = load(a.csv, a.nrows)
     print(f"{len(df):,} rows; computing velocity features…")
     df = add_velocity(df)
     print("training + evaluating…")
     r = run(df, a.rich)
+    r["dataset_sha256"] = ds_sha
     r["runtime_seconds"] = round(time.time() - t0, 1)
 
     OUT_DIR.mkdir(exist_ok=True)

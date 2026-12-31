@@ -1,0 +1,445 @@
+[
+  {
+    "name": "ho_f16_alt_1.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "form16",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "gross_salary": 1650000.0,
+      "standard_deduction": 75000.0,
+      "tds_deducted": 162400.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_f16_crore_fmt.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "form16",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "gross_salary": 12345678.9,
+      "tds_deducted": 3210500.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_f16_prev_fy2324.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "form16",
+    "expected_fy": "FY 2023-24",
+    "expected_amounts": {
+      "gross_salary": 1100000.0,
+      "standard_deduction": 50000.0,
+      "tds_deducted": 78000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_f16_conflicting_fy.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "form16",
+    "expected_fy": "FY 2024-25",
+    "expected_amounts": {
+      "gross_salary": 1400000.0,
+      "tds_deducted": 110000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": true
+  },
+  {
+    "name": "ho_f16_missing_salary.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "form16",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "tds_deducted": 88500.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_f16_employer_two.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "form16",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "gross_salary": 745000.0,
+      "tds_deducted": 24500.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_tax_1.txt",
+    "extension": ".txt",
+    "expected_doc_type": "ais_tis",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "tds_deducted": 162400.0,
+      "interest_income": 14250.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_tax_2.txt",
+    "extension": ".txt",
+    "expected_doc_type": "ais_tis",
+    "expected_fy": "FY 2024-25",
+    "expected_amounts": {
+      "dividend_income": 6750.0,
+      "interest_income": 8100.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_tax_3.txt",
+    "extension": ".txt",
+    "expected_doc_type": "ais_tis",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "tds_deducted": 88500.0,
+      "dividend_income": 3200.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_tax_4.txt",
+    "extension": ".txt",
+    "expected_doc_type": "form26as",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "tds_deducted": 186900.0,
+      "gross_salary": 2395000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_tax_5.txt",
+    "extension": ".txt",
+    "expected_doc_type": "form26as",
+    "expected_fy": "FY 2023-24",
+    "expected_amounts": {
+      "tds_deducted": 78000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_tax_6.txt",
+    "extension": ".txt",
+    "expected_doc_type": "ais_tis",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {},
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_bank_irregular_spaces.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "bank_statement",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "opening_balance": 100000.0,
+      "closing_balance": 183000.0,
+      "total_credits": 95000.0,
+      "total_debits": 12000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_bank_off_by_1000.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "bank_statement",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "opening_balance": 20000.0,
+      "closing_balance": 44000.0,
+      "total_credits": 30000.0,
+      "total_debits": 5000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": true
+  },
+  {
+    "name": "ho_csv_desc_cr.csv",
+    "extension": ".csv",
+    "expected_doc_type": "csv_statement",
+    "expected_fy": null,
+    "expected_amounts": {
+      "total_debits": 4500.0,
+      "total_credits": 50000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_csv_paren_neg.csv",
+    "extension": ".csv",
+    "expected_doc_type": "csv_statement",
+    "expected_fy": null,
+    "expected_amounts": {
+      "total_debits": 2500.0,
+      "total_credits": 80000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_csv_quoted.csv",
+    "extension": ".csv",
+    "expected_doc_type": "csv_statement",
+    "expected_fy": null,
+    "expected_amounts": {
+      "total_debits": 1250.75,
+      "total_credits": 250.75
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_csv_dup_utr.csv",
+    "extension": ".csv",
+    "expected_doc_type": "csv_statement",
+    "expected_fy": null,
+    "expected_amounts": {
+      "total_debits": 2000.0,
+      "total_credits": 0.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": true
+  },
+  {
+    "name": "ho_payslip_1.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "salary_slip",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "gross_salary": 180000.0,
+      "basic_salary": 90000.0,
+      "hra_received": 36000.0,
+      "tds_deducted": 21000.0,
+      "net_salary": 152000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_payslip_2.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "salary_slip",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "gross_salary": 95000.0,
+      "basic_salary": 47500.0,
+      "hra_received": 19000.0,
+      "tds_deducted": 4000.0,
+      "net_salary": 86000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_payslip_3.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "salary_slip",
+    "expected_fy": "FY 2024-25",
+    "expected_amounts": {
+      "gross_salary": 130000.0,
+      "basic_salary": 65000.0,
+      "hra_received": 26000.0,
+      "tds_deducted": 11000.0,
+      "net_salary": 112000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_payslip_4.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "salary_slip",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "gross_salary": 80000.0,
+      "basic_salary": 60000.0,
+      "hra_received": 30000.0,
+      "tds_deducted": 2000.0,
+      "net_salary": 72000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": true
+  },
+  {
+    "name": "ho_rent_alt.txt",
+    "extension": ".txt",
+    "expected_doc_type": "rent_receipt",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "monthly_rent": 30000.0,
+      "annual_rent": 360000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_80d_alt.txt",
+    "extension": ".txt",
+    "expected_doc_type": "health_insurance_receipt",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "deduction_80d": 24500.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_nps_alt.txt",
+    "extension": ".txt",
+    "expected_doc_type": "investment_proof",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "nps_80ccd1b": 45000.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_inv_alt.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "invoice",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "gst_amount": 5400.0,
+      "invoice_total": 35400.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_inv_missing_gst.txt",
+    "extension": ".txt",
+    "expected_doc_type": "invoice",
+    "expected_fy": "FY 2025-26",
+    "expected_amounts": {
+      "invoice_total": 9500.0
+    },
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_scan_1.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "uncertain",
+    "expected_fy": null,
+    "expected_amounts": {},
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": true,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_scan_rot180.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "uncertain",
+    "expected_fy": null,
+    "expected_amounts": {},
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": true,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_encrypted.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "unsupported",
+    "expected_fy": null,
+    "expected_amounts": {},
+    "expect_corrupted": false,
+    "expect_encrypted": true,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_corrupt.pdf",
+    "extension": ".pdf",
+    "expected_doc_type": "unsupported",
+    "expected_fy": null,
+    "expected_amounts": {},
+    "expect_corrupted": true,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  },
+  {
+    "name": "ho_unsupported_lyrics.txt",
+    "extension": ".txt",
+    "expected_doc_type": "unsupported",
+    "expected_fy": null,
+    "expected_amounts": {},
+    "expect_corrupted": false,
+    "expect_encrypted": false,
+    "expect_scanned": false,
+    "expect_validation_warning": false
+  }
+]

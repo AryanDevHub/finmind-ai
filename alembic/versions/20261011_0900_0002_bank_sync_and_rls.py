@@ -104,9 +104,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 5. Revert agent_transactions view to exclude source column
+    # 5. Revert agent_transactions view to exclude source column (PG forbids dropping view columns via REPLACE)
+    op.execute("DROP VIEW IF EXISTS agent_transactions;")
     op.execute("""
-        CREATE OR REPLACE VIEW agent_transactions AS
+        CREATE VIEW agent_transactions AS
         SELECT
             id,
             occurred_at,
@@ -121,6 +122,15 @@ def downgrade() -> None:
             fraud_score
         FROM transactions
         WHERE user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid;
+    """)
+    op.execute("""
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'finmind_agent_ro') THEN
+                GRANT SELECT ON agent_transactions TO finmind_agent_ro;
+            END IF;
+        END
+        $$;
     """)
 
     # 4. Drop RLS policies and disable RLS

@@ -13,6 +13,10 @@ x-backend: &backend
     DATABASE_URL: postgresql://finmind:${POSTGRES_PASSWORD:-finmind_dev_password}@postgres:5432/finmind
     REDIS_URL: redis://redis:6379/0
     SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set (>= 32 chars), see .env.example}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+    ENCRYPTION_KEY_ID: ${ENCRYPTION_KEY_ID:-k1}
+    PREVIOUS_ENCRYPTION_KEYS: ${PREVIOUS_ENCRYPTION_KEYS:-}
+    DE_EXECUTION_ENABLED: "false"                    # lean API/worker image excludes PySpark/data_engineering
     COOKIE_SECURE: ${COOKIE_SECURE:-false}          # true behind HTTPS
     CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
     APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
@@ -80,9 +84,9 @@ services:
       redis:
         condition: service_healthy
 
-  celery_worker:                     # embeddings, budgets, anomalies, forecasts, bank-sync scoring + alerts
+  celery_worker:                     # lean worker ONLY: default queue excludes PySpark DE tasks
     <<: *backend
-    command: ["celery", "-A", "backend.celery_app", "worker", "-l", "INFO", "--concurrency", "2"]
+    command: ["celery", "-A", "backend.celery_app", "worker", "-l", "INFO", "--concurrency", "2", "-Q", "celery"]
     healthcheck:
       test: ["CMD-SHELL", "celery -A backend.celery_app inspect ping -d celery@$$HOSTNAME -t 5 | grep -q pong"]
       interval: 30s
@@ -145,6 +149,31 @@ services:
       DE_PSEUDONYM_SALT: ${DE_PSEUDONYM_SALT:-dev-only-insecure-salt-change-me}
     volumes:
       - delake:/app/data_engineering/local_lake
+
+  de_worker:                         # dedicated Celery queue consumer for data_engineering jobs (isolated from lean celery_worker)
+    profiles: ["data-engineering"]
+    build:
+      context: .
+      dockerfile: Dockerfile.data-engineering
+    image: finmind-data-engineering
+    restart: unless-stopped
+    networks: [finmind]
+    command: ["celery", "-A", "data_engineering.worker", "worker", "-l", "INFO", "--concurrency", "1", "-Q", "data_engineering", "-n", "de_worker@%h"]
+    environment:
+      DATABASE_URL: postgresql://finmind:${POSTGRES_PASSWORD:-finmind_dev_password}@postgres:5432/finmind
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set (>= 32 chars), see .env.example}
+      DE_ENV: ${DE_ENV:-local}
+      DE_STORAGE_BACKEND: ${DE_STORAGE_BACKEND:-local}
+      DE_EXECUTION_ENABLED: "false"  # Keep disabled until worker dependencies & integration tests are verified in container
+      DE_PSEUDONYM_SALT: ${DE_PSEUDONYM_SALT:-}
+    volumes:
+      - delake:/app/data_engineering/local_lake
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 
 networks:
   finmind:

@@ -17,12 +17,7 @@ const DEMO: { v: number; level: RiskLevel; label: string }[] = [
   { v: 93, level: "CRITICAL", label: "9 rapid attempts in 40s · Card Testing" },
 ];
 
-const GUEST_CREDENTIALS = {
-  id: "qwerty@example.com",
-  password: "12345678",
-} as const;
-
-/** Precision Fintech Auth Screen with Login, Registration, and 1-Click Guest Demo Mode */
+/** Precision Fintech Auth Screen with Login, Registration, and Isolated In-Memory Guest Demo Mode */
 export function AuthScreen() {
   const { login, loginAsGuest, register } = useAuth();
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -268,7 +263,7 @@ export function AuthScreen() {
               </span>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-ink-3">
-              Explore instantly with preloaded demo data, or sign in with the guest credentials below:
+              Explore instantly with isolated in-memory sample transactions, budgets, and fraud alerts. Demo data never touches real accounts.
             </p>
             <button
               type="button"
@@ -278,28 +273,6 @@ export function AuthScreen() {
               <KeyRound className="h-3.5 w-3.5" />
               <span>Login as Guest (Demo Data)</span>
               <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-            <dl className="mt-2.5 space-y-1 rounded-lg border border-border bg-card px-2.5 py-2 text-[11px]">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-ink-4">Guest ID</dt>
-                <dd className="num select-all font-medium text-ink-1">{GUEST_CREDENTIALS.id}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1">
-                <dt className="text-ink-4">Password</dt>
-                <dd className="num select-all font-medium text-ink-1">{GUEST_CREDENTIALS.password}</dd>
-              </div>
-            </dl>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("login");
-                setUsername(GUEST_CREDENTIALS.id);
-                setPassword(GUEST_CREDENTIALS.password);
-                setError(null);
-              }}
-              className="btn-secondary mt-2 w-full py-1.5 text-[11px]"
-            >
-              Fill Guest Credentials
             </button>
           </div>
         </motion.div>

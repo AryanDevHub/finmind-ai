@@ -18,7 +18,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 
 COPY data_engineering/requirements.txt ./data_engineering/requirements.txt
-RUN pip install -r data_engineering/requirements.txt
+COPY data_engineering/requirements-worker.txt ./data_engineering/requirements-worker.txt
+RUN pip install -r data_engineering/requirements.txt -r data_engineering/requirements-worker.txt
 
 COPY data_engineering/ ./data_engineering/
 

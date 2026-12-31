@@ -1,7 +1,9 @@
 """Idempotent Star Schema Warehouse Loader (SQLite local default + PostgreSQL `dw`)."""
 from __future__ import annotations
 
+import contextlib
 import sqlite3
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -61,6 +63,7 @@ CREATE TABLE IF NOT EXISTS fact_transactions (
     category_key INTEGER NOT NULL REFERENCES dim_category(category_key),
     merchant_key INTEGER NOT NULL REFERENCES dim_merchant(merchant_key),
     transaction_amount REAL NOT NULL,
+    amount_paise INTEGER NOT NULL DEFAULT 0,
     transaction_type TEXT NOT NULL,
     currency TEXT NOT NULL DEFAULT 'INR',
     fraud_score REAL NOT NULL,
@@ -85,14 +88,32 @@ class WarehouseLoader:
         self.sqlite_path = Path(sqlite_path)
         self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.sqlite_path)
-        conn.execute("PRAGMA foreign_keys = ON;")
-        return conn
+        try:
+            conn.execute("PRAGMA foreign_keys = ON;")
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def ensure_schema(self) -> None:
         with self._connect() as conn:
             conn.executescript(SQLITE_DDL)
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(fact_transactions)").fetchall()}
+            if "amount_paise" not in cols:
+                conn.execute("ALTER TABLE fact_transactions ADD COLUMN amount_paise INTEGER NOT NULL DEFAULT 0")
+                conn.commit()
+
+    def total_amount_paise(self, *, batch_id: str | None = None) -> int:
+        self.ensure_schema()
+        with self._connect() as conn:
+            if batch_id:
+                row = conn.execute("SELECT COALESCE(SUM(amount_paise), 0) FROM fact_transactions WHERE batch_id = ?", (batch_id,)).fetchone()
+            else:
+                row = conn.execute("SELECT COALESCE(SUM(amount_paise), 0) FROM fact_transactions").fetchone()
+            return int(row[0] or 0)
 
     def load_from_pandas(self, df: pd.DataFrame) -> WarehouseLoadResult:
         """Idempotently load dimensions and facts from a Silver pandas DataFrame."""
@@ -158,9 +179,11 @@ class WarehouseLoader:
             cat_map = dict(conn.execute("SELECT category_name, category_key FROM dim_category").fetchall())
             merch_map = dict(conn.execute("SELECT merchant_name, merchant_key FROM dim_merchant").fetchall())
 
-            # 5. Fact Transactions (upsert on source_transaction_id)
+            # 5. Fact Transactions (upsert on source_transaction_id with exact minor-unit amount_paise)
+            from data_engineering.quality.reconciliation import to_paise
             fact_rows: list[tuple[Any, ...]] = []
             for row in work.itertuples(index=False):
+                paise_val = int(getattr(row, "amount_paise", to_paise(row.amount)))
                 fact_rows.append((
                     str(row.transaction_id),
                     int(user_map[str(row.pseudonymous_user_id)]),
@@ -168,6 +191,7 @@ class WarehouseLoader:
                     int(cat_map[str(row.category)]),
                     int(merch_map[str(row.merchant_clean)]),
                     float(row.amount),
+                    paise_val,
                     str(row.transaction_type),
                     str(row.currency_clean),
                     float(row.fraud_score),
@@ -182,11 +206,12 @@ class WarehouseLoader:
                 """
                 INSERT INTO fact_transactions (
                     source_transaction_id, user_key, date_key, category_key, merchant_key,
-                    transaction_amount, transaction_type, currency, fraud_score, risk_level,
+                    transaction_amount, amount_paise, transaction_type, currency, fraud_score, risk_level,
                     is_flagged, source_system, batch_id, occurred_at_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(source_transaction_id) DO UPDATE SET
                     transaction_amount = excluded.transaction_amount,
+                    amount_paise = excluded.amount_paise,
                     fraud_score = excluded.fraud_score,
                     risk_level = excluded.risk_level,
                     is_flagged = excluded.is_flagged,

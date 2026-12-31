@@ -22,6 +22,10 @@ celery_app.conf.update(
     task_time_limit=300, task_soft_time_limit=240,
     broker_connection_retry_on_startup=True,
     broker_transport_options={"visibility_timeout": 3600},
+    task_default_queue="celery",
+    task_routes={
+        "finmind.run_de_pipeline": {"queue": "data_engineering"},
+    },
     timezone=_s.app_timezone, enable_utc=True,
     beat_schedule={
         # Reconciliation: picks up any row whose event was lost (publish failed, worker down).

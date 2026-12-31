@@ -220,7 +220,7 @@ describe("Sidebar Data Engineering Navigation", () => {
   it("renders Data Engineering nav item and triggers route change", async () => {
     const onNavigate = vi.fn();
     render(
-      <Sidebar route="dashboard" onNavigate={onNavigate} collapsed={false} onToggleCollapse={vi.fn()} />
+      <Sidebar route="dashboard" onNavigate={onNavigate} isAdmin={true} collapsed={false} onToggleCollapse={vi.fn()} />
     );
     const buttons = screen.getAllByRole("button", { name: /Data Engineering|Data/i });
     expect(buttons[0]).toBeDefined();

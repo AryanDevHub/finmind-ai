@@ -40,10 +40,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
+    qc.clear();
     session.setGuest(false);
     const user = await authApi.login(username, password);
     setState({ status: "authed", user, isGuest: false });
-  }, []);
+  }, [qc]);
 
   const loginAsGuest = useCallback(() => {
     qc.clear();
