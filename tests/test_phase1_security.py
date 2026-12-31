@@ -233,6 +233,8 @@ async def test_csrf_blocks_cross_origin_cookie_refresh() -> None:
 @pytest.mark.asyncio
 async def test_de_execution_boundary_returns_503_when_disabled() -> None:
     fake_redis = _FakeRedis()
+    prev_redis = getattr(app.state, "redis", None)
+    had_redis = hasattr(app.state, "redis")
     app.state.redis = fake_redis
 
     async def _override_session():
@@ -255,6 +257,10 @@ async def test_de_execution_boundary_returns_503_when_disabled() -> None:
                 assert r.json()["error_code"] == "service_unavailable"
     finally:
         app.dependency_overrides.clear()
+        if had_redis:
+            app.state.redis = prev_redis
+        elif hasattr(app.state, "redis"):
+            delattr(app.state, "redis")
 
 
 @pytest.mark.asyncio
@@ -267,6 +273,8 @@ async def test_de_rate_limiter_fails_closed_on_redis_outage() -> None:
             return _FakePipelineFail()
 
     fake_redis = _RedisFailPipe()
+    prev_redis = getattr(app.state, "redis", None)
+    had_redis = hasattr(app.state, "redis")
     app.state.redis = fake_redis
 
     async def _override_session():
@@ -287,12 +295,18 @@ async def test_de_rate_limiter_fails_closed_on_redis_outage() -> None:
                 assert r.status_code == 503
     finally:
         app.dependency_overrides.clear()
+        if had_redis:
+            app.state.redis = prev_redis
+        elif hasattr(app.state, "redis"):
+            delattr(app.state, "redis")
 
 
 @pytest.mark.asyncio
 async def test_admin_demotion_in_db_overrides_stale_admin_jwt() -> None:
     """Two-state RBAC check: even if JWT claims role='admin', DB role='user' denies access immediately."""
     fake_redis = _FakeRedis()
+    prev_redis = getattr(app.state, "redis", None)
+    had_redis = hasattr(app.state, "redis")
     app.state.redis = fake_redis
 
     async def _override_session():
@@ -311,3 +325,7 @@ async def test_admin_demotion_in_db_overrides_stale_admin_jwt() -> None:
             assert r.status_code == 403
     finally:
         app.dependency_overrides.clear()
+        if had_redis:
+            app.state.redis = prev_redis
+        elif hasattr(app.state, "redis"):
+            delattr(app.state, "redis")

@@ -93,6 +93,8 @@ class _DummySession:
 @pytest.fixture()
 def de_client():
     fake_redis = _FakeRedis()
+    prev_redis = getattr(app.state, "redis", None)
+    had_redis = hasattr(app.state, "redis")
     app.state.redis = fake_redis
 
     async def _override_session():
@@ -102,11 +104,17 @@ def de_client():
     app.dependency_overrides[auth.get_redis] = lambda: fake_redis
     yield fake_redis
     app.dependency_overrides.clear()
+    if had_redis:
+        app.state.redis = prev_redis
+    elif hasattr(app.state, "redis"):
+        delattr(app.state, "redis")
 
 
 @pytest.fixture()
 def de_user_client():
     fake_redis = _FakeRedis()
+    prev_redis = getattr(app.state, "redis", None)
+    had_redis = hasattr(app.state, "redis")
     app.state.redis = fake_redis
 
     async def _override_session():
@@ -116,6 +124,10 @@ def de_user_client():
     app.dependency_overrides[auth.get_redis] = lambda: fake_redis
     yield fake_redis
     app.dependency_overrides.clear()
+    if had_redis:
+        app.state.redis = prev_redis
+    elif hasattr(app.state, "redis"):
+        delattr(app.state, "redis")
 
 
 def _auth_headers(user_id: uuid.UUID | None = None, *, role: str = "admin") -> dict[str, str]:
@@ -317,14 +329,25 @@ def test_de_celery_task_tracks_failures_and_redacts_secrets() -> None:
     async def _fake_update(run_id: str, **kwargs: object) -> None:
         status_calls.append({"run_id": run_id, **kwargs})
 
+    import sys
+
+    fake_pipeline_mod = SimpleNamespace(
+        FinMindETLPipeline=type(
+            "_FakePipeline",
+            (),
+            {
+                "__init__": lambda self, *a, **kw: None,
+                "run": lambda self, *a, **kw: (_ for _ in ()).throw(
+                    RuntimeError("simulated spark failure postgresql://user:supersecret@db:5432/finmind")
+                ),
+            },
+        )
+    )
     fake_settings = SimpleNamespace(de_execution_enabled=True)
     with (
         patch("backend.tasks.get_settings", return_value=fake_settings),
         patch("backend.tasks._update_de_run_status", side_effect=_fake_update),
-        patch(
-            "data_engineering.orchestration.pipeline.FinMindETLPipeline.run",
-            side_effect=RuntimeError("simulated spark failure postgresql://user:supersecret@db:5432/finmind"),
-        ),
+        patch.dict(sys.modules, {"data_engineering.orchestration.pipeline": fake_pipeline_mod}),
     ):
         with pytest.raises(RuntimeError, match="simulated spark failure"):
             run_de_pipeline({"pipeline_run_id": "run_fail_1", "batch_id": "batch_fail_1", "mode": "run"})

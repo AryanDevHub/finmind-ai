@@ -42,6 +42,8 @@ class _FakeSession:
 @pytest.fixture()
 def doc_client():
     r = _FakeRedis()
+    prev_redis = getattr(app.state, "redis", None)
+    had_redis = hasattr(app.state, "redis")
     app.state.redis = r
 
     async def _sess():
@@ -51,6 +53,10 @@ def doc_client():
     app.dependency_overrides[auth.get_redis] = lambda: r
     yield
     app.dependency_overrides.clear()
+    if had_redis:
+        app.state.redis = prev_redis
+    elif hasattr(app.state, "redis"):
+        delattr(app.state, "redis")
 
 
 @pytest.mark.asyncio
